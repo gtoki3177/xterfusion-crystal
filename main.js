@@ -1,0 +1,174 @@
+// 操作：按鍵、拉桿、視角、生長和爆炸的流程
+{
+  const $ = i => document.getElementById(i), cv = $('c'), msg = $('msg'), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const store = { get(k) { try { return localStorage.getItem('xc-' + k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem('xc-' + k, v); } catch (e) { } } };
+  let R = null, stopped = false, meter = false;
+  const st = { g: calm ? 1 : 0, pg: 1, growing: 0, spin: store.get('spin') ? store.get('spin') === '1' : !calm, bare: false, idle: 9, lite: false };
+
+  // ---- 視角 ----
+  const aspect = () => innerWidth / Math.max(1, innerHeight), base = () => ({ yaw: .35, pitch: -.36, dist: aspect() < 1 ? 10.5 + (1 - aspect()) * 3.2 : 10.5 });
+  const cam = base(), want = base(); let shift = 0, vy = 0, vp = 0;
+  const pts = new Map(); let pinch = 0, tm = 0, drag = 0, film = !calm, fw = film ? 1 : 0; // film：照原片運鏡，只有剛進頁面的第一次；使用者自己轉、拉進度條、或長完一次之後都是自由視角
+  cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); pinch = 0; vy = vp = 0; st.idle = 0; cv.classList.add('held'); drag = 0; });
+  cv.addEventListener('pointermove', e => {
+    const p = pts.get(e.pointerId); if (!p) return; const dx = e.clientX - p[0], dy = e.clientY - p[1]; p[0] = e.clientX; p[1] = e.clientY; st.idle = 0; if (drag < 6 && (drag += Math.hypot(dx, dy)) < 6 && film) return; film = false; // 只點一下（例如要放聲音）不搶走運鏡，真的拖了才接手
+    tm = e.timeStamp; const k = 3.4 / Math.min(innerWidth, innerHeight * 1.4) / (pts.size > 1 ? 2 : 1); want.yaw -= dx * k; want.pitch = clamp(want.pitch + dy * k, -1.45, 1.45); vy = -dx * k; vp = dy * k;
+    if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) want.dist = clamp(want.dist * pinch / d, 3.4, 20); pinch = d; }
+  });
+  const lift = e => { if (!pts.delete(e.pointerId)) return; pinch = 0; if (!pts.size) { cv.classList.remove('held'); if (e.timeStamp - tm < 70) { want.yaw += clamp(vy * 3, -.9, .9); want.pitch = clamp(want.pitch + clamp(vp * 3, -.5, .5), -1.45, 1.45); } } vy = vp = 0; };
+  cv.addEventListener('pointerup', lift); cv.addEventListener('pointercancel', lift); cv.addEventListener('contextmenu', e => e.preventDefault());
+  addEventListener('wheel', e => { if (e.target !== cv) return; e.preventDefault(); st.idle = 0; film = false; want.dist = clamp(want.dist * Math.exp(clamp(e.deltaY * (e.deltaMode ? 30 : 1), -160, 160) * .0011), 3.4, 20); }, { passive: false });
+  const home = () => { const b = base(), turn = Math.PI * 2; b.yaw += Math.round((want.yaw - b.yaw) / turn) * turn; Object.assign(want, b); st.idle = 0; };
+  cv.addEventListener('dblclick', home);
+
+  // 剛開始長的時候靠近一點、從略高的地方看著切面；碎片散開後退回原本的位置。使用者的轉動和縮放照樣疊在上面
+  const stage = (g, c) => {
+    const k = 1 - Crystal.sm(.37, .58, g), core = Crystal.forms[R.S.form].parts[0], y = Math.min(.72, Crystal.cutW(Math.min(1, g / Crystal.CORE))) * core.s[1] * 1.75;
+    return { look: k * (y * .70 - .02 + .36 * (1 - Crystal.sm(.24, .36, g))), cam: { yaw: c.yaw, pitch: clamp(c.pitch + k * .50, -1.45, 1.45), dist: c.dist + (Math.max(2.15, c.dist * .225) - c.dist) * k } };
+  };
+
+  // 這一格的鏡頭：自由視角和原片運鏡照 fw 混合
+  let white = 0; // 炸完的白光退掉
+  const turn = Math.PI * 2, blend = (a, b, k) => { const o = {}; for (const n of ['yaw', 'pitch', 'dist', 'x', 'y', 'roll', 'look']) o[n] = (a[n] || 0) + ((b[n] || 0) - (a[n] || 0)) * k; o.f = 1 + ((b.f || 1) - 1) * k; for (const n of ['warm', 'white', 'hot', 'disc', 'glow', 'pale', 'top', 'cu', 'crisp', 'pr', 'rot']) o[n] = (b[n] || 0) * k; o.shot = b.shot; o.st = b.st; o.k = b.k; o.arcs = 1 + ((b.arcs === undefined ? 1 : b.arcs) - 1) * k; return o; };
+  function view(dt) {
+    if (end) { const c = end.boomed ? Film.boom(end.p) : Film.run(end.p); if (aspect() < 1) c.dist *= 1 + (1 - aspect()) * .45 * (end.boomed ? 1.6 : 1); if (end.boomed) return { cam: c, boom: c.e }; c.yaw += end.yaw; end.w = Math.min(1, end.w + dt / 1.1); const e = Crystal.sm(0, 1, end.w); const m = blend(end.from, c, e); return { cam: m, look: m.look }; }
+    fw += ((film && st.g < .999 ? 1 : 0) - fw) * (1 - Math.exp(-dt * 7)); if (st.g >= .999) fw = 0; const f = stage(st.g, cam); if (fw < .003) { f.cam.white = white *= Math.exp(-dt * 7); return f; }
+    const s = Film.grow(st.g); if (aspect() < 1) { s.dist *= 1 + (1 - aspect()) * .5; s.x *= .5; } if (fw > .997) { s.white = white *= Math.exp(-dt * 7); return { cam: s, look: s.look || 0 }; }
+    s.yaw += Math.round((f.cam.yaw - s.yaw) / turn) * turn; f.cam.look = f.look; const m = blend(f.cam, s, fw); return { cam: m, look: m.look };
+  }
+
+  // ---- X / O ----
+  const flash = b => { b.classList.add('hit'); clearTimeout(b._t); b._t = setTimeout(() => b.classList.remove('hit'), 90); };
+  const show = k => { flash($(k)); if (R) k === 'x' ? R.hitX() : R.hitO(); };
+  const hit = k => {
+    const now = performance.now() / 1000, r = Rhythm.press(k, now); Drums.hit(k, r.cut); if (!end || !end.boomed) show(k); else flash($(k)); wake(); if (end) return;
+    if (r.sure) { line(r.phrase); mark(k, r.n); } $('beat').classList.toggle('show', r.sure); if (r.sure) $('nth').textContent = '第 ' + (r.phrase + 1) + ' 句'; clearTimeout(hit.t); hit.t = setTimeout(() => $('beat').classList.remove('show'), r.end ? 500 : 2600);
+    const go = Rhythm.rush(k, now); if (go && st.g >= .999) finale(go, k === 'o' && go === .3); // 彈完最後那幾句的話，從原曲最後一個 O 接
+  };
+  // 鏡像：按鈕和 D F、J K 一起左右對調，下次開還記得
+  let mirror = false;
+  function setMirror(on) {
+    mirror = on; document.body.classList.toggle('mirror', on); $('mirror').setAttribute('aria-pressed', on); store.set('mirror', on ? '1' : '0');
+    for (const [k, l, n] of [['x', on ? 'JK' : 'DF', 'X：電光，音晶往外脹一下'], ['o', on ? 'DF' : 'JK', 'O：音晶換一種樣貌']]) { const b = $(k); b.querySelector('kbd').textContent = l; b.setAttribute('aria-keyshortcuts', l[0] + ' ' + l[1]); b.setAttribute('aria-label', `${n}（${l[0]} 或 ${l[1]}）`); }
+  }
+  $('mirror').onclick = () => setMirror(!mirror); setMirror(store.get('mirror') === '1');
+
+  // 懶人模式：隨便敲，節奏從第 1 句自己接下去，最後一下接加速和爆炸
+  let lazy = false; const L = Rhythm.lazy;
+  function setLazy(on) { lazy = on; L.reset(); Rhythm.reset(); $('lazy').setAttribute('aria-pressed', on); $('lazy').blur(); document.body.classList.toggle('lazy', on); clearTimeout(hit.t); $('beat').classList.remove('show'); }
+  function tap(k) {
+    if (!lazy) return hit(k); wake(); if (end) return; if (st.growing) { Drums.hit('x'); show('x'); return; } // 還在長的時候先不往下走，長完才從第 1 句開始
+    L.tap(performance.now() / 1000); runLazy();
+  }
+  function runLazy() {
+    if (!lazy || end || st.growing) return; const h = L.next(performance.now() / 1000); if (!h) return;
+    Drums.hit(h.kind, h.cut, h.wait); show(h.kind); line(h.phrase); mark(h.kind, h.n); $('nth').textContent = '第 ' + (h.phrase + 1) + ' 句'; clearTimeout(hit.t); $('beat').classList.add('show');
+    if (h.end) { st.g = 1; film = false; draw(); L.reset(); finale(0, true); }
+  }
+  for (const k of ['x', 'o']) {
+    const b = $(k); b.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); if (document.activeElement) document.activeElement.blur(); tap(k); });
+    b.addEventListener('click', e => { if (e.detail === 0) tap(k); }); // 鍵盤或輔助工具觸發的點擊
+    b.addEventListener('contextmenu', e => e.preventDefault());
+  }
+
+  // ---- 認出來的那一句：X 先走一遍，O 再照同樣的節奏走一遍 ----
+  const ROWS = SONG.phrases.map(p => [...p.x.map(t => ['x', t]), ...p.o.map(t => ['o', t])]), [G0, G1] = SONG.grow;
+  let shown = -1, cells = {}; const ol = $('seq');
+  function line(p) { // 換成第 p 句；字的位置照時間排，太擠的稍微撐開
+    if (p === shown) return; shown = p; const r = ROWS[p], a = r[0][1], T = r[r.length - 1][1] - a, N = r.length - 1; let x = 0; cells = { x: [], o: [] };
+    ol.replaceChildren(...r.map(([k, t], i) => { if (i) x += .55 / N + .45 * (t - r[i - 1][1]) / T; const li = document.createElement('li'); li.textContent = k.toUpperCase(); li.className = k; li.style.left = x * 100 + '%'; cells[k].push(li); return li; })); ol.classList.toggle('many', N > 13);
+  }
+  const mark = (k, n) => { ol.querySelectorAll('.on').forEach(e => e.classList.remove('on')); const c = cells[k][Math.min(n, cells[k].length - 1)]; if (c) c.classList.add('on'); };
+  const swap = (b, on) => { b.querySelector('[data-a]').toggleAttribute('hidden', on); b.querySelector('[data-b]').toggleAttribute('hidden', !on); };
+
+  // ---- 最後：接原曲一路加速，鏡頭越轉越快越近，炸開，再重新長 ----
+  let end = null;
+  function finale(gap, tail) { // 按得越快，從加速段越後面接進去；從某一下 X 的位置開始，剛好疊在使用者按的這一下
+    const X = SONG.run.filter(r => r[1] === 'x').map(r => r[0]); let i = 0; while (i < 16 && X[i + 1] - X[i] > gap + .004) i++; const at = tail ? SONG.phrases[13].o[1] : X[i], song = Drums.play(at, SONG.done);
+    end = { p: at, was: at + .02, clock: at, song, yaw: cam.yaw - Film.run(at).yaw, from: Object.assign({}, cam), w: 0, boomed: false }; $('beat').classList.remove('show');
+  }
+  function runEnd(dt) {
+    if (!end) return; end.clock += dt; const p = end.song && Drums.playing ? Drums.pos() : end.clock; end.p = Math.max(end.p, p); if (end.song && Math.abs(end.clock - end.p) > .25) end.clock = end.p;
+    if (!end.boomed) { for (const [t, k] of SONG.run) if (t > end.was && t <= end.p) k === 'x' ? R.hitX() : R.hitO(); if (end.p >= SONG.boom) end.boomed = true; }
+    end.was = end.p; if (end.p >= SONG.done) { end = null; Object.assign(want, base()); Object.assign(cam, want); st.idle = 0; white = 1; regrow(); }
+  }
+
+  // ---- 生長 ----
+  const sl = $('g'), draw = () => { const g = Math.max(0, st.g), p = Math.round(g * 100); sl.value = Math.round(g * 1000); sl.style.setProperty('--p', g * 100 + '%'); $('gv').value = p + '%'; sl.setAttribute('aria-valuetext', p + '%'); };
+  let grow = null, join = false; // grow：正在跟著音樂長；join：等音樂載好就接進來
+  let skip = 0; // 跳過生長：剩下的用 .7 秒快轉長完
+  const setGrow = r => { if (r) skip = 0; $('grow').title = r ? '暫停（空白鍵：跳過生長）' : '配原曲長一次（空白鍵）'; if (!r) { if (grow) Drums.stop(); grow = null; join = false; } st.growing = r; swap($('grow'), !!r); };
+  function regrow(from = .6) { st.g = from; fw = film ? 1 : 0; draw(); setGrow(1 / 16.5); join = true; } // 第一次從 0 長（原片 0:59 到 1:15.5），之後都從 60% 接著長
+  let touched = 0; function wake() { touched = touched || performance.now(); Drums.init(); if (st.growing && !grow) join = true; } // 瀏覽器要使用者先動一下才能出聲：第一次碰頁面就從現在長到的地方接上音樂
+  sl.addEventListener('input', () => { end = null; setGrow(0); skip = 0; Drums.stop(); st.g = sl.value / 1000; film = false; draw(); });
+  const skipGrow = () => { setGrow(0); film = false; skip = Math.max(.01, 1 - st.g) / .7; };
+  const toggle = () => { if (end || skip) return; if (st.growing) return setGrow(0); Drums.init(); if (st.g >= .999) return regrow(); if (!st.g) st.g = Film.LEAD; setGrow(1 / 16.5); join = true; };
+  $('grow').addEventListener('click', toggle); addEventListener('pointerdown', e => { if (!e.target.closest('#grow,#g')) wake(); }); addEventListener('pointerup', e => { if (e.pointerType !== 'mouse' && !e.target.closest('#grow,#g')) wake(); }); // 觸控要放開手指才算「碰過」
+
+  // ---- 其他按鈕 ----
+  const setSnd = on => { Drums.mute(!on); $('snd').setAttribute('aria-pressed', on); swap($('snd'), !on); store.set('snd', on ? '1' : '0'); };
+  const setSpin = on => { st.spin = on; $('spin').setAttribute('aria-pressed', on); store.set('spin', on ? '1' : '0'); };
+  const setBare = on => { st.bare = on; document.body.classList.toggle('bare', on); const t = on ? '顯示操作' : '只看音晶'; $('hide').title = t + '（H）'; $('hide').setAttribute('aria-label', t); };
+  const full = () => { const d = document, el = d.documentElement; if (d.fullscreenElement) d.exitFullscreen().catch(() => { }); else if (el.requestFullscreen) el.requestFullscreen().catch(() => { }); };
+  $('snd').onclick = () => setSnd(Drums.muted); $('spin').onclick = () => setSpin(!st.spin); $('home').onclick = home; $('hide').onclick = () => setBare(!st.bare); $('lazy').onclick = () => setLazy(!lazy); $('full').onclick = full;
+  if (!document.fullscreenEnabled) $('full').hidden = true;
+  if (store.get('snd') === '0') setSnd(false); setSpin(st.spin); setGrow(st.growing); draw();
+
+  // ---- 開場：音晶和音樂都載好、而且真的能出聲才開始，第一秒就有音樂。瀏覽器擋聲音時停在播放圖示，碰一下畫面或按任何鍵就從頭開始 ----
+  const gate = $('gate'), t0 = performance.now(); let open = false, held = 0; document.body.classList.add('gated');
+  function begin() { if (open) return; open = true; gate.classList.add('off'); document.body.classList.remove('gated'); setTimeout(() => { gate.hidden = true; }, 700); Drums.init(); if (!calm) regrow(Film.LEAD); }
+  (function poll() {
+    if (open) return; const v = R && (Drums.loaded || performance.now() - t0 > 20000) ? 1 : .15 * !!R + .8 * Drums.progress; // 網路太慢就先放行，音樂載好會自己接進來
+    $('bar').style.transform = `scaleX(${v})`; gate.setAttribute('aria-valuenow', Math.round(v * 100)); 
+    if (v < 1) return setTimeout(poll, 80);
+    if (!held) { held = performance.now(); if (!Drums.init()) return begin(); }
+    if (calm || Drums.live || (touched && performance.now() - Math.max(held, touched) > 1500)) return begin(); // 碰過了還是沒有聲音裝置，就直接開始
+    if (performance.now() - held > 350 && !touched) { gate.classList.add('wait'); gate.setAttribute('role', 'button'); gate.setAttribute('aria-label', '播放'); gate.removeAttribute('aria-valuenow'); } setTimeout(poll, 30);
+  })();
+
+  addEventListener('keydown', e => {
+    wake(); if (!open) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return; const k = e.key.toLowerCase(), code = e.code;
+    if (code === 'Space' && st.growing && !(e.target.closest && e.target.closest('button'))) { e.preventDefault(); if (!e.repeat) skipGrow(); return; }
+    if (lazy && !/^(f\d+|tab|escape|shift|control|alt|altgraph|meta|contextmenu|capslock|numlock|scrolllock|pause|printscreen|audio.*|media.*|browser.*|launch.*)$/.test(k)) { if ((k === 'enter' || k === ' ') && e.target.closest && e.target.closest('button')) return; e.preventDefault(); if (!e.repeat) tap('x'); return; }
+    if (code === 'KeyD' || code === 'KeyF') { if (!e.repeat) hit(mirror ? 'o' : 'x'); }
+    else if (code === 'KeyJ' || code === 'KeyK') { if (!e.repeat) hit(mirror ? 'x' : 'o'); }
+    else if (code === 'KeyX' || k === 'x') { if (!e.repeat) hit('x'); }
+    else if (code === 'KeyO' || k === 'o') { if (!e.repeat) hit('o'); }
+    else if (code === 'Space') { if (e.target.closest && e.target.closest('button')) return; e.preventDefault(); if (!e.repeat) toggle(); }
+    else if (e.repeat && !/^arrow|^[+=-]$/.test(k)) return;
+    else if (code === 'KeyM') setSnd(Drums.muted); else if (code === 'KeyT') setSpin(!st.spin); else if (code === 'KeyR') home(); else if (code === 'KeyH' || (k === 'escape' && st.bare)) setBare(!st.bare); else if (code === 'KeyW') full(); else if (code === 'KeyP') { meter = !meter; $('fps').hidden = !meter; }
+    else if (k.startsWith('arrow') && e.target !== sl) { e.preventDefault(); st.idle = 0; if (k === 'arrowleft') want.yaw -= .16; if (k === 'arrowright') want.yaw += .16; if (k === 'arrowup') want.pitch = clamp(want.pitch + .12, -1.45, 1.45); if (k === 'arrowdown') want.pitch = clamp(want.pitch - .12, -1.45, 1.45); }
+    else if (k === '+' || k === '=') want.dist = clamp(want.dist * .9, 3.4, 20); else if (k === '-') want.dist = clamp(want.dist * 1.1, 3.4, 20);
+  });
+
+  // 滑鼠點過的按鈕不留焦點，空白鍵才會一直是生長的開關
+  document.addEventListener('click', e => { const b = e.detail && e.target.closest('button'); if (b) b.blur(); });
+
+  // ---- 迴圈 ----
+  let last = 0, T = 0, acc = 0, cnt = 0, floor = 0, mN = 0, mT = 0;
+  function loop(ms) {
+    if (stopped) return; requestAnimationFrame(loop); const raw = (ms - last) / 1000; last = ms; const dt = clamp(raw, 0, .05); T += dt; st.idle += dt;
+    runEnd(dt); runLazy();
+    st.pg = st.g; if (skip) { st.g = Math.min(1, st.g + skip * dt); if (st.g >= 1) skip = 0; draw(); }
+    if (st.growing) {
+      if (join && Drums.ready && Drums.live) { join = false; grow = Drums.play(G0 + st.g * (G1 - G0), G1 + .09); }
+      st.g = grow ? clamp((Drums.pos() - G0) / (G1 - G0), st.g, 1) : Math.min(1, st.g + st.growing * dt); if (st.g >= 1) { setGrow(0); film = false; } draw();
+    }
+    if (st.spin && !pts.size && st.idle > 1.6) want.yaw += .11 * dt * Math.min(1, (st.idle - 1.6) / 1.5);
+    const e = 1 - Math.exp(-dt * 11); cam.yaw += (want.yaw - cam.yaw) * e; cam.pitch += (want.pitch - cam.pitch) * e; cam.dist += (want.dist - cam.dist) * e;
+    shift += ((st.bare ? 0 : clamp(document.querySelector('footer').offsetHeight / innerHeight * .62, 0, .34)) - shift) * (1 - Math.exp(-dt * 6));
+    R.frame(Object.assign({ t: T, dt, g: Math.max(0, st.g), pg: Math.max(0, st.pg), shift: end ? shift * .4 : shift, calm, lite: st.lite }, view(dt)));
+    if (meter) { mN++; mT += raw; if (mT > .5) { const f = R.info(); $('fps').textContent = Math.round(mN / mT) + ' fps，' + f.W + '×' + f.H; mN = mT = 0; } }
+    // 跟不上就降解析度，跟得上再慢慢加回去
+    if (T > 1.5 && raw > 0 && raw < .4) { acc += raw; cnt++; if (cnt >= 45) { const a = acc / cnt; acc = cnt = 0; if (a > .0215) { if (R.scale > .5) { floor = R.scale; R.scale = Math.max(.5, R.scale * (a > .034 ? .72 : .86)); } else st.lite = true; } else if (a < .0125 && R.scale < 1) { const n = Math.min(1, R.scale * 1.08); if (!floor || n < floor * .97) R.scale = n; } } }
+  }
+  const fail = t => { gate.hidden = true; msg.hidden = false; msg.textContent = t; };
+  requestAnimationFrame(() => setTimeout(() => {
+    try { R = createRenderer(cv); } catch (e) { console.error(e); }
+    if (!R) return fail('這個瀏覽器開不了 WebGL2，畫不出音晶。換新版的 Chrome 或 Edge 試試。');
+    shift = clamp(document.querySelector('footer').offsetHeight / innerHeight * .62, 0, .34); R.frame({ t: 0, dt: 0, g: 1, pg: 1, shift: 0, calm, cam: Film.boom(SONG.boom + 1.6), boom: 1.6 }); /* 爆炸先畫一次，之後第一次炸才不會卡 */ last = performance.now(); window.xc = { R, st, cam, want, stage, finale, begin, get end() { return end; }, get film() { return film; }, stop: () => { stopped = true; } }; requestAnimationFrame(loop);
+  }, 30));
+  cv.addEventListener('webglcontextlost', e => { e.preventDefault(); stopped = true; fail('顯示卡把畫面收走了，重新整理一下就會回來。'); });
+}

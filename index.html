@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>Xterfusion 音晶</title>
+<meta name="claude:search" content="可以互動的 3D 紫色音樂結晶模擬器。拖曳轉視角、滾輪或雙指縮放，按 X 觸發電光和微微膨脹，按 O 整顆換成另一種樣貌；節奏型會被認出來，O 照那一句的音高回應。狂按會進入加速，鏡頭越轉越近，最後炸成金粉、蝴蝶和花，再重新生長。生長配原曲和原片運鏡，也能用拉桿控制。crystal visualizer, music toy, WebGL drum pad.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1c142c">
+<meta name="description" content="照 Arcaea「Xterfusion」MV 做的互動音晶。按 X、O 打節奏，看它生長、變形、加速、炸開。非官方同人作品。">
+<meta property="og:title" content="Xterfusion 音晶">
+<meta property="og:description" content="按 X、O 打節奏，看音晶生長、變形、加速、炸開。非官方同人作品。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 1l9 8-3 16-6 6-7-7-2-14z' fill='%236d5bd0'/%3E%3Cpath d='M16 1l3 13-3 17-7-7-2-14z' fill='%23dfe3ff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="fonts.css">
+<style>
+:root{color-scheme:dark;--ground:#1c142c;--ink:#efeafc;--soft:#b9afd8;--line:#8f83bd;--volt:#dfe3ff;--copper:#eda489}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;overflow:hidden;background:var(--ground);color:var(--ink);font:400 15px/1.4 "Exo 2","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;-webkit-user-select:none;user-select:none;overscroll-behavior:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:0}
+canvas.held{cursor:grabbing}
+button,input{font:inherit;color:inherit}
+button{border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation}
+svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+header{position:fixed;top:0;left:0;right:0;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 12px max(20px,env(safe-area-inset-left));pointer-events:none}
+h1{margin:0;font-size:17px;font-weight:600;letter-spacing:.01em;white-space:nowrap;text-shadow:0 0 12px var(--ground)}
+h1 small{position:absolute;top:100%;left:max(20px,env(safe-area-inset-left));margin-top:-12px;font-weight:400;font-size:12px;line-height:1.5;color:var(--soft)}
+nav{display:flex;pointer-events:auto}
+nav button{width:44px;height:44px;display:grid;place-items:center;color:var(--soft);transition:color .15s}
+nav button:hover,nav button[aria-pressed=true]{color:var(--ink)}
+nav button[aria-pressed=false]{opacity:.55}
+nav button:focus-visible,.row button:focus-visible{outline:2px solid var(--volt);outline-offset:-4px}
+
+footer{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:112px minmax(0,470px) 112px;grid-template-areas:"x mid o";justify-content:center;align-items:end;gap:22px;padding:56px max(20px,env(safe-area-inset-right)) max(22px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));background:linear-gradient(to top,#150e22e0,#150e2299 45%,#150e2200);pointer-events:none}
+footer>*{pointer-events:auto}
+.mid{grid-area:mid;display:grid;gap:4px}
+.row{display:flex;align-items:center;gap:12px;height:44px}
+.row>span{white-space:nowrap}
+.row>button{width:44px;height:44px;margin:0 -12px;display:grid;place-items:center;flex:none}
+.row>.word{width:auto;margin:0;padding:0 2px;white-space:nowrap;font-size:14px;color:var(--soft);opacity:.7;transition:color .15s}
+.word:hover{opacity:1}
+.word[aria-pressed=true]{opacity:1;color:var(--volt);text-shadow:0 0 10px var(--volt)}
+body.lazy .pad kbd{display:none}
+body.mirror footer{grid-template-areas:"o mid x"}
+output{width:3.2em;text-align:right;font-variant-numeric:tabular-nums;color:var(--soft)}
+
+input[type=range]{--p:100%;-webkit-appearance:none;appearance:none;flex:1;height:44px;margin:0;background:none;cursor:pointer;touch-action:none}
+input[type=range]::-webkit-slider-runnable-track{height:3px;background:linear-gradient(to right,var(--volt) var(--p),#6d619a var(--p))}
+input[type=range]::-moz-range-track{height:3px;background:linear-gradient(to right,var(--volt) var(--p),#6d619a var(--p))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:26px;margin-top:-11.5px;background:var(--volt);clip-path:polygon(50% 0,100% 30%,100% 70%,50% 100%,0 70%,0 30%)}
+input[type=range]::-moz-range-thumb{width:16px;height:26px;border:0;border-radius:0;background:var(--volt);clip-path:polygon(50% 0,100% 30%,100% 70%,50% 100%,0 70%,0 30%)}
+input[type=range]:focus-visible{outline:2px solid var(--volt);outline-offset:-6px}
+
+#beat{width:100%;display:flex;align-items:center;gap:12px;height:36px;opacity:0;transition:opacity .6s;pointer-events:none}
+#beat.show{opacity:1;transition-duration:.1s}
+#beat ol{flex:1;position:relative;height:20px;margin:0 8px;padding:0;list-style:none;font-weight:600;font-size:14px;color:#8a7eb6;text-align:center}
+#beat ol.many{font-size:12px}
+#nth{width:3.6em;text-align:right;font-size:14px;color:var(--soft);white-space:nowrap}
+#beat li{position:absolute;width:20px;margin-left:-10px;height:20px;line-height:20px;transition:color .25s}
+#beat li.on{color:var(--volt);transition:none;text-shadow:0 0 10px var(--volt)}
+#beat li.o.on{color:var(--copper);text-shadow:0 0 10px var(--copper)}
+
+.pad{--c:var(--volt);--cut:16px;position:relative;height:92px;width:100%;background:var(--c);clip-path:polygon(var(--cut) 0,100% 0,100% calc(100% - var(--cut)),calc(100% - var(--cut)) 100%,0 100%,0 var(--cut));touch-action:none;isolation:isolate}
+.pad::before{content:"";position:absolute;inset:1.5px;z-index:-1;background:#1d1531;clip-path:inherit;transition:background .28s}
+.pad b{font-weight:400;font-size:46px;line-height:1;color:var(--c);transition:color .28s}
+.pad kbd{position:absolute;left:0;right:0;bottom:7px;font:inherit;font-size:12px;line-height:1;letter-spacing:.3em;text-indent:.3em;color:var(--soft)}
+.pad.hit kbd{color:#1d1531}
+@media(hover:none),(pointer:coarse){.pad kbd{display:none}}
+.pad:hover::before{background:#2a2046}
+.pad:focus-visible::before{inset:4px}
+.pad.hit::before{background:var(--c);transition:none}
+.pad.hit b{color:#1d1531;transition:none}
+#x{grid-area:x}#o{grid-area:o;--c:var(--copper)}
+
+body.bare h1,body.bare footer,body.bare nav button:not(#hide){visibility:hidden}
+body.bare #hide{opacity:.4}
+#fps{position:fixed;left:20px;top:100px;margin:0;font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums;pointer-events:none}
+#gate{position:fixed;inset:0;z-index:2;display:grid;place-items:center;background:#150e22b8;transition:opacity .25s}
+#gate.off{opacity:0;pointer-events:none}
+#gate>*{grid-area:1/1;transition:opacity .25s}
+#gate svg{width:56px;height:56px;fill:var(--volt);opacity:0}
+#gate.wait{cursor:pointer}
+#gate.wait .track{opacity:0}
+#gate.wait svg{opacity:1}
+.track{width:min(240px,60vw);height:3px;background:#3a2f5c}
+#bar{display:block;height:100%;background:var(--volt);transform:scaleX(0);transform-origin:0 50%;transition:transform .2s}
+body.gated header,body.gated footer{visibility:hidden}
+#msg{position:fixed;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--soft);pointer-events:none}
+
+@media(max-width:760px) and (min-height:481px){
+ footer{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:"mid mid" "x o";gap:10px 12px;padding:48px 16px max(16px,env(safe-area-inset-bottom))}
+ body.mirror footer{grid-template-areas:"mid mid" "o x"}
+ #gl{display:none}
+ .pad{height:88px}
+}
+@media(max-height:480px){
+ footer{grid-template-columns:96px minmax(0,440px) 96px;gap:16px;padding-top:36px;padding-bottom:max(10px,env(safe-area-inset-bottom))}
+ .pad{height:84px}.pad b{font-size:40px}.mid{gap:0}.row{height:42px}#beat{height:28px}
+}
+@media(max-width:400px){h1{font-size:16px}nav button{width:42px}}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="音晶。拖曳轉視角，滾輪或雙指縮放，方向鍵也能轉。"></canvas>
+<p id="msg" hidden></p>
+<div id="gate" role="progressbar" aria-label="載入中" aria-valuemin="0" aria-valuemax="100"><div class="track"><i id="bar"></i></div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3l15 9-15 9z"/></svg></div>
+<p id="fps" hidden></p>
+
+<header>
+ <h1>Xterfusion 音晶<small>非官方同人作品<br>原曲 REDALiCE × t+pazolite（Arcaea）</small></h1>
+ <nav aria-label="檢視">
+  <button id="snd" aria-pressed="true" title="聲音（M）" aria-label="聲音"><svg viewBox="0 0 24 24" data-a><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></svg><svg viewBox="0 0 24 24" data-b hidden><path d="M11 4.702a.7.7 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.7.7 0 0 0 11 19.298z"/><path d="m16.5 14.5 5-5"/><path d="m16.5 9.5 5 5"/></svg></button>
+  <button id="spin" aria-pressed="true" title="自動繞著轉（T）" aria-label="自動繞著轉"><svg viewBox="0 0 24 24"><path d="M20.341 6.484A10 10 0 0 1 10.266 21.85"/><path d="M3.659 17.516A10 10 0 0 1 13.74 2.152"/><circle cx="12" cy="12" r="3"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/></svg></button>
+  <button id="home" title="回到原本的視角（R）" aria-label="回到原本的視角"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></button>
+  <button id="full" title="全螢幕（W）" aria-label="全螢幕"><svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
+  <button id="hide" title="只看音晶（H）" aria-label="只看音晶"><svg viewBox="0 0 24 24"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.8 10.8 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg></button>
+ </nav>
+</header>
+
+<footer>
+ <button class="pad" id="x" aria-label="X：電光，音晶往外脹一下（D 或 F）" aria-keyshortcuts="D F"><b>X</b><kbd aria-hidden="true">DF</kbd></button>
+ <div class="mid">
+  <div id="beat" aria-hidden="true"><ol id="seq"></ol><span id="nth"></span></div>
+  <div class="row"><button id="grow" title="配原曲長一次（空白鍵）" aria-label="配原曲長一次"><svg viewBox="0 0 24 24" data-a><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg><svg viewBox="0 0 24 24" data-b hidden><rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/></svg></button><span id="gl">生長</span><input id="g" type="range" min="0" max="1000" value="1000" step="1" aria-labelledby="gl"><output id="gv" for="g">100%</output><button id="mirror" class="word" aria-pressed="false" title="左右對調，右手打 X">鏡像</button><button id="lazy" class="word" aria-pressed="false" title="自動對齊你拍一我拍一">懶人</button></div>
+ </div>
+ <button class="pad" id="o" aria-label="O：音晶換一種樣貌（J 或 K）" aria-keyshortcuts="J K"><b>O</b><kbd aria-hidden="true">JK</kbd></button>
+</footer>
+
+<script src="shaders.js"></script>
+<script src="crystal.js"></script>
+<script src="samples.js"></script>
+<script src="patterns.js"></script>
+<script src="film.js"></script>
+<script src="rhythm.js"></script>
+<script src="audio.js"></script>
+<script src="render.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
