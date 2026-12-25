@@ -41,10 +41,12 @@
   // ---- X / O ----
   const flash = b => { b.classList.add('hit'); clearTimeout(b._t); b._t = setTimeout(() => b.classList.remove('hit'), 90); };
   const show = k => { flash($(k)); if (R) k === 'x' ? R.hitX() : R.hitO(); };
-  const hit = k => {
-    const now = performance.now() / 1000, r = Rhythm.press(k, now); Drums.hit(k, r.cut); if (!end || !end.boomed) show(k); else flash($(k)); wake(); if (end) return;
+  // 真正按下去的時間；畫面卡一下的時候，程式會晚一點才收到。不合理的值就不用
+  const when = e => { const n = performance.now(), t = e ? e.timeStamp : n; return (n - t >= 0 && n - t < 300 ? t : n) / 1000; };
+  const hit = (k, e) => {
+    const now = when(e), r = Rhythm.press(k, now); Drums.hit(k, r.cut); if (!end || !end.boomed) show(k); else flash($(k)); wake(); if (end) return;
     if (r.sure) { line(r.phrase); mark(k, r.n); } $('beat').classList.toggle('show', r.sure); if (r.sure) $('nth').textContent = '第 ' + (r.phrase + 1) + ' 句'; clearTimeout(hit.t); hit.t = setTimeout(() => $('beat').classList.remove('show'), r.end ? 500 : 2600);
-    const go = Rhythm.rush(k, now); if (go && st.g >= .999) finale(go, k === 'o' && go === .3); // 彈完最後那幾句的話，從原曲最後一個 O 接
+    const c = st.g > .97 ? Rhythm.combo.press(k, now, r) : { n: 0 }; Arc.combo(c.n); const go = Rhythm.rush(k, now) || (c.end ? .3 : 0); if (c.pure) Arc.pure(); if (go && st.g >= .999) finale(go, k === 'o' && go === .3); // 彈完最後那幾句的話，從原曲最後一個 O 接
   };
   // 鏡像：按鈕和 D F、J K 一起左右對調，下次開還記得
   let mirror = false;
@@ -56,9 +58,9 @@
 
   // 懶人模式：隨便敲，節奏從第 1 句自己接下去，最後一下接加速和爆炸
   let lazy = false; const L = Rhythm.lazy;
-  function setLazy(on) { lazy = on; L.reset(); Rhythm.reset(); $('lazy').setAttribute('aria-pressed', on); $('lazy').blur(); document.body.classList.toggle('lazy', on); clearTimeout(hit.t); $('beat').classList.remove('show'); }
-  function tap(k) {
-    if (!lazy) return hit(k); wake(); if (end) return; if (st.growing) { Drums.hit('x'); show('x'); return; } // 還在長的時候先不往下走，長完才從第 1 句開始
+  function setLazy(on) { lazy = on; L.reset(); Rhythm.reset(); Arc.combo(0); $('lazy').setAttribute('aria-pressed', on); $('lazy').blur(); document.body.classList.toggle('lazy', on); clearTimeout(hit.t); $('beat').classList.remove('show'); }
+  function tap(k, e) {
+    if (!lazy) return hit(k, e); wake(); if (end) return; if (st.growing) { Drums.hit('x'); show('x'); return; } // 還在長的時候先不往下走，長完才從第 1 句開始
     L.tap(performance.now() / 1000); runLazy();
   }
   function runLazy() {
@@ -67,7 +69,7 @@
     if (h.end) { st.g = 1; film = false; draw(); L.reset(); finale(0, true); }
   }
   for (const k of ['x', 'o']) {
-    const b = $(k); b.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); if (document.activeElement) document.activeElement.blur(); tap(k); });
+    const b = $(k); b.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); if (document.activeElement) document.activeElement.blur(); tap(k, e); });
     b.addEventListener('click', e => { if (e.detail === 0) tap(k); }); // 鍵盤或輔助工具觸發的點擊
     b.addEventListener('contextmenu', e => e.preventDefault());
   }
@@ -83,19 +85,22 @@
   const swap = (b, on) => { b.querySelector('[data-a]').toggleAttribute('hidden', on); b.querySelector('[data-b]').toggleAttribute('hidden', !on); };
 
   // ---- 最後：接原曲一路加速，鏡頭越轉越快越近，炸開，再重新長 ----
-  let end = null, mvAt = 0;
-  const again = () => { if (performance.now() - mvAt < 1500) return; replay(); }; // 前 1.5 秒不收，免得還在狂按的手直接跳掉
+  let end = null, mvAt = 0, leaving = false;
+  const again = () => { if (performance.now() - mvAt < 1500) return; leave(); }; // 前 1.5 秒不收，免得還在狂按的手直接跳掉
   function replay() { Mv.hide(); film = !calm; Object.assign(want, base()); Object.assign(cam, want); st.idle = 0; last = performance.now(); regrow(Film.LEAD); }
+  async function leave() { // 門關起來、聲音淡掉，再打開的時候重新長
+    if (leaving) return; leaving = true; Mv.go(); Drums.stop(.4); await Arc.shut(); replay(); leaving = false; Arc.open();
+  }
   $('again').addEventListener('click', again);
   function finale(gap, tail) { // 按得越快，從加速段越後面接進去；從某一下 X 的位置開始，剛好疊在使用者按的這一下
     const X = SONG.run.filter(r => r[1] === 'x').map(r => r[0]); let i = 0; while (i < 16 && X[i + 1] - X[i] > gap + .004) i++; const at = tail ? SONG.phrases[13].o[1] : X[i], song = Drums.play(at, SONG.done);
-    end = { p: at, was: at + .02, clock: at, song, yaw: cam.yaw - Film.run(at).yaw, from: Object.assign({}, cam), w: 0, boomed: false }; $('beat').classList.remove('show');
+    end = { p: at, was: at + .02, clock: at, song, yaw: cam.yaw - Film.run(at).yaw, from: Object.assign({}, cam), w: 0, boomed: false }; Rhythm.combo.reset(); setTimeout(() => Arc.combo(0), 900); $('beat').classList.remove('show');
   }
   function runEnd(dt) {
     if (!end) return; end.clock += dt; const p = end.song && Drums.playing ? Drums.pos() : end.clock; end.p = Math.max(end.p, p); if (end.song && Math.abs(end.clock - end.p) > .25) end.clock = end.p;
     if (!end.boomed) { for (const [t, k] of SONG.run) if (t > end.was && t <= end.p) k === 'x' ? R.hitX() : R.hitO(); if (end.p >= SONG.boom) end.boomed = true; }
-    Mv.sync(end.p);
-    end.was = end.p; if (end.p >= SONG.done) { end = null; Object.assign(want, base()); Object.assign(cam, want); st.idle = 0; white = 1; st.g = 0; if (Mv.show(Drums.muted)) { white = 0; mvAt = performance.now(); setTimeout(() => { if (Mv.on) Mv.ask(); }, 1500); } else { Mv.hide(); replay(); } }
+    if (Drums.full) Mv.sync(end.p);
+    end.was = end.p; if (Mv.cut(end.p)) { end = null; Object.assign(want, base()); Object.assign(cam, want); st.idle = 0; white = 1; st.g = 0; if (Drums.full && Mv.show()) { white = 0; mvAt = performance.now(); setTimeout(() => { if (Mv.on) Mv.ask(); }, 1500); } else { Mv.hide(); replay(); } }
   }
 
   // ---- 生長 ----
@@ -137,10 +142,10 @@
     if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return; const k = e.key.toLowerCase(), code = e.code;
     if (code === 'Space' && st.growing && !(e.target.closest && e.target.closest('button'))) { e.preventDefault(); if (!e.repeat) skipGrow(); return; }
     if (lazy && !/^(f\d+|tab|escape|shift|control|alt|altgraph|meta|contextmenu|capslock|numlock|scrolllock|pause|printscreen|audio.*|media.*|browser.*|launch.*)$/.test(k)) { if ((k === 'enter' || k === ' ') && e.target.closest && e.target.closest('button')) return; e.preventDefault(); if (!e.repeat) tap('x'); return; }
-    if (code === 'KeyD' || code === 'KeyF') { if (!e.repeat) hit(mirror ? 'o' : 'x'); }
-    else if (code === 'KeyJ' || code === 'KeyK') { if (!e.repeat) hit(mirror ? 'x' : 'o'); }
-    else if (code === 'KeyX' || k === 'x') { if (!e.repeat) hit('x'); }
-    else if (code === 'KeyO' || k === 'o') { if (!e.repeat) hit('o'); }
+    if (code === 'KeyD' || code === 'KeyF') { if (!e.repeat) hit(mirror ? 'o' : 'x', e); }
+    else if (code === 'KeyJ' || code === 'KeyK') { if (!e.repeat) hit(mirror ? 'x' : 'o', e); }
+    else if (code === 'KeyX' || k === 'x') { if (!e.repeat) hit('x', e); }
+    else if (code === 'KeyO' || k === 'o') { if (!e.repeat) hit('o', e); }
     else if (code === 'Space') { if (e.target.closest && e.target.closest('button')) return; e.preventDefault(); if (!e.repeat) toggle(); }
     else if (e.repeat && !/^arrow|^[+=-]$/.test(k)) return;
     else if (code === 'KeyM') setSnd(Drums.muted); else if (code === 'KeyT') setSpin(!st.spin); else if (code === 'KeyR') home(); else if (code === 'KeyH' || (k === 'escape' && st.bare)) setBare(!st.bare); else if (code === 'KeyW') full(); else if (code === 'KeyP') { meter = !meter; $('fps').hidden = !meter; }
@@ -152,9 +157,9 @@
   document.addEventListener('click', e => { const b = e.detail && e.target.closest('button'); if (b) b.blur(); });
 
   // ---- 迴圈 ----
-  let last = 0, T = 0, acc = 0, cnt = 0, floor = 0, mN = 0, mT = 0;
+  let probe = 0, last = 0, T = 0, acc = 0, floor = 0, rec = [], mN = 0, mT = 0;
   function loop(ms) {
-    if (stopped) return; requestAnimationFrame(loop); if (Mv.on) { last = ms; return; } const raw = (ms - last) / 1000; last = ms; const dt = clamp(raw, 0, .05); T += dt; st.idle += dt;
+    if (stopped) return; requestAnimationFrame(loop); if (Mv.on) { last = ms; if (Drums.full && !leaving) Mv.sync(Drums.pos()); return; } const raw = (ms - last) / 1000; last = ms; const dt = clamp(raw, 0, .05); T += dt; st.idle += dt;
     runEnd(dt); runLazy();
     st.pg = st.g; if (skip) { st.g = Math.min(1, st.g + skip * dt); if (st.g >= 1) skip = 0; draw(); }
     if (st.growing) {
@@ -167,14 +172,24 @@
     R.frame(Object.assign({ t: T, dt, g: st.g, pg: st.pg, shift: end ? shift * .4 : shift, calm, lite: st.lite }, view(dt)));
     if (meter) { mN++; mT += raw; if (mT > .5) { const f = R.info(); $('fps').textContent = Math.round(mN / mT) + ' fps，' + f.W + '×' + f.H; mN = mT = 0; } }
     // 跟不上就降解析度，跟得上再慢慢加回去
-    if (T > 1.5 && raw > 0 && raw < .4) { acc += raw; cnt++; if (cnt >= 45) { const a = acc / cnt; acc = cnt = 0; if (a > .0215) { if (R.scale > .5) { floor = R.scale; R.scale = Math.max(.5, R.scale * (a > .034 ? .72 : .86)); } else st.lite = true; } else if (a < .0125 && R.scale < 1) { const n = Math.min(1, R.scale * 1.08); if (!floor || n < floor * .97) R.scale = n; } } }
+    if (T > 1 && raw > 0 && raw < .6) {
+      acc += raw; rec.push(raw); if (rec.length >= 45 || acc > .6 && rec.length > 4) {
+        const a = rec.sort((x, y) => x - y)[rec.length >> 1], nat = 1 / R.top; acc = 0; rec = []; // 取中間值，偶爾卡一下不算
+        if (a > (R.scale > nat + .001 ? .029 : .0215)) { // 先降到螢幕的解析度，再簡化算法，還是跑不動才降到比螢幕低
+          const lo = st.lite ? nat * .6 : nat; if (R.scale > lo + .001) { floor = R.scale; R.scale = Math.max(lo, R.scale * clamp(Math.sqrt((R.scale > nat + .001 ? .023 : .0165) / a), .4, .92)); } else st.lite = true;
+        } else if (a < .0125 && R.scale < 1) { const n = Math.min(1, R.scale * 1.08); if (!floor || n < floor * .97) R.scale = n; }
+      }
+    }
   }
   const fail = t => { gate.hidden = true; msg.hidden = false; msg.textContent = t; };
   requestAnimationFrame(() => setTimeout(() => {
     try { R = createRenderer(cv); } catch (e) { console.error(e); }
-    Mv.load(replay); // 趁載入畫面還在先備好，之後才不會頓一下
+    Mv.load(leave); // 趁載入畫面還在先備好，之後才不會頓一下
     if (!R) return fail('這個瀏覽器開不了 WebGL2，畫不出音晶。換新版的 Chrome 或 Edge 試試。');
-    shift = clamp(document.querySelector('footer').offsetHeight / innerHeight * .62, 0, .34); R.frame({ t: 0, dt: 0, g: 1, pg: 1, shift: 0, calm, cam: Film.boom(SONG.boom + 1.6), boom: 1.6 }); /* 爆炸先畫一次，之後第一次炸才不會卡 */ last = performance.now(); window.xc = { R, st, cam, want, stage, finale, begin, get end() { return end; }, get film() { return film; }, stop: () => { stopped = true; } }; requestAnimationFrame(loop);
+    shift = clamp(document.querySelector('footer').offsetHeight / innerHeight * .62, 0, .34); R.frame({ t: 0, dt: 0, g: 1, pg: 1, shift: 0, calm, cam: Film.boom(SONG.boom + 1.6), boom: 1.6 }); /* 爆炸先畫一次，之後第一次炸才不會卡 */ // 趁載入畫面還在先試跑最重的開頭，跑不動的顯示卡一開始就用低一點的設定
+    { const g = R.gl, px = new Uint8Array(4), go = () => { const a = performance.now(); R.frame(Object.assign({ t: 0, dt: 0, g: .1, pg: .1, shift: 0, calm, lite: st.lite, fw: 1 }, (c => ({ cam: c, look: c.look || 0 }))(Film.grow(.1)))); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); return performance.now() - a; }; go(); probe = Math.min(go(), go());
+      if (probe > 75) { R.scale = 1 / R.top; st.lite = true; go(); const p = Math.min(go(), go()); if (p > 30) R.scale = Math.max(.6, Math.sqrt(26 / p)) / R.top; } }
+    last = performance.now(); window.xc = { get probe() { return probe; }, R, st, cam, want, stage, finale, begin, get end() { return end; }, get film() { return film; }, stop: () => { stopped = true; } }; requestAnimationFrame(loop);
   }, 30));
   cv.addEventListener('webglcontextlost', e => { e.preventDefault(); stopped = true; fail('顯示卡把畫面收走了，重新整理一下就會回來。'); });
 }

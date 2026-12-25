@@ -349,7 +349,7 @@ void main(){vec3 N=normalize(vN),T=normalize(vTn),V=normalize(uCam-vW);
 // ---------- 加亮層：網格線、電光、光斑（自己跟深度比）----------
 GLSL.lineVS = GLSL.common + `
 layout(location=0) in vec2 aU;layout(location=1) in vec4 a0;layout(location=2) in vec4 a1;layout(location=3) in vec4 a2;
-uniform mat4 uVP;uniform vec2 uRes;uniform float uG,uT;uniform vec3 uCam,uFwd;out vec4 vA;out vec3 vC;out vec2 vZ;
+uniform mat4 uVP;uniform vec2 uRes;uniform float uG,uT,uRt;uniform vec3 uCam,uFwd;out vec4 vA;out vec3 vC;out vec2 vZ;
 // a0: 起點+種子, a1: 終點+寬, a2: 出現區間(進,滿,退,留)
 void main(){vec4 A=uVP*vec4(a0.xyz,1),B=uVP*vec4(a1.xyz,1);
  float g=smoothstep(a2.x,a2.y,uG)*mix(1.,a2.w,smoothstep(a2.z,a2.z+.12,uG));
@@ -357,7 +357,7 @@ void main(){vec4 A=uVP*vec4(a0.xyz,1),B=uVP*vec4(a1.xyz,1);
  float nw=.4;if(A.w<nw&&B.w<nw){gl_Position=vec4(2,2,2,1);return;}
  if(A.w<nw)A=mix(A,B,(nw-A.w)/(B.w-A.w));if(B.w<nw)B=mix(B,A,(nw-B.w)/(A.w-B.w));
  vec2 a=A.xy/A.w*uRes,b=B.xy/B.w*uRes;vec2 d=b-a;float l=max(length(d),1e-3);d/=l;
- vec4 P=mix(A,B,aU.x*grow);float w=abs(a1.w);vec2 off=vec2(-d.y,d.x)*aU.y*w*1.8;
+ vec4 P=mix(A,B,aU.x*grow);float w=abs(a1.w);vec2 off=vec2(-d.y,d.x)*aU.y*w*1.8*uRt;
  gl_Position=P+vec4(off/uRes*P.w,0,0);
  vA=vec4(aU.x,aU.y,a0.w,length(a1.xyz-a0.xyz));vZ=vec2(P.w,g*(a1.w<0.?.42:1.));
  vC=a0.w>.90?vec3(1.,.20,.22)*1.1:mix(vec3(.62,.56,1.),vec3(1.,.94,1.05),fract(a0.w*17.));}`;
@@ -372,7 +372,7 @@ void main(){float zs=textureLod(uScene,gl_FragCoord.xy*uPx,0.).a;if(vZ.x>zs)disc
 
 GLSL.sparkVS = GLSL.common + `
 layout(location=0) in vec2 aU;layout(location=1) in vec4 a0;layout(location=2) in vec4 a1;layout(location=3) in vec4 a2;
-uniform mat4 uVP;uniform vec2 uRes;uniform vec4 uTiltQ;out vec4 vA;out vec2 vZ;
+uniform mat4 uVP;uniform vec2 uRes;uniform float uRt;uniform vec4 uTiltQ;out vec4 vA;out vec2 vZ;
 // a0: 半徑, 高度, 起角, 角長  a1: 種子, 強度, 粗細, 抖動  a2: 高度斜率, 鋸齒...
 vec3 path(float s){float sd=a1.x;float th=a0.z+s*a0.w;float u=s*abs(a0.w)*a0.x;
  float j=(vn1(u*1.5+sd*71.)-.5)*.50+(vn1(u*4.6+sd*133.)-.5)*.20+(vn1(u*13.+sd*57.)-.5)*.030;
@@ -381,7 +381,7 @@ vec3 path(float s){float sd=a1.x;float th=a0.z+s*a0.w;float u=s*abs(a0.w)*a0.x;
 void main(){float s=aU.x;vec4 A=uVP*vec4(path(s-.004),1),B=uVP*vec4(path(s+.004),1),P=uVP*vec4(path(s),1);
  if(min(min(A.w,B.w),P.w)<.5||a1.y<.004){gl_Position=vec4(2,2,2,1);return;}
  vec2 d=B.xy/B.w*uRes-A.xy/A.w*uRes;d/=max(length(d),1e-3);
- float w=clamp(a1.z*uRes.y*3.4/P.w,3.,30.)*(.55+.9*vn1(aU.x*abs(a0.w)*a0.x*2.7+a1.x*51.));
+ float w=clamp(a1.z*uRes.y*3.4/P.w,3.*uRt,30.*uRt)*(.55+.9*vn1(aU.x*abs(a0.w)*a0.x*2.7+a1.x*51.));
  gl_Position=P+vec4(vec2(-d.y,d.x)*aU.y*w*1.9/uRes*P.w,0,0);
  vA=vec4(s*abs(a0.w)*a0.x,aU.y,a1.x,a1.y);vZ=vec2(P.w,s);}`;
 GLSL.sparkFS = GLSL.common + `
@@ -396,10 +396,10 @@ void main(){float zs=textureLod(uScene,gl_FragCoord.xy*uPx,0.).a;if(vZ.x>zs)disc
 
 GLSL.dotVS = GLSL.common + `
 layout(location=0) in vec2 aU;layout(location=1) in vec4 a0;layout(location=2) in vec4 a1;layout(location=3) in vec4 a2;
-uniform mat4 uVP;uniform vec2 uRes;uniform vec3 uCam,uFwd;out vec2 vU;out vec4 vA;out vec4 vC;
+uniform mat4 uVP;uniform vec2 uRes;uniform float uRt;uniform vec3 uCam,uFwd;out vec2 vU;out vec4 vA;out vec4 vC;
 // a0: 位置+大小(世界)  a1: 顏色+種類  a2: 旋轉,長寬比,種子,-
 void main(){vec4 P=uVP*vec4(a0.xyz,1);if(P.w<.45||a0.w<=0.){gl_Position=vec4(2,2,2,1);return;}
- float px=min(a0.w*3.73*uRes.y/P.w,uRes.y*(a1.w>3.5?3.:.15));px=max(px,1.1);float c=cos(a2.x),s=sin(a2.x);vec2 q=aU*vec2(a2.y,1.);q=vec2(c*q.x-s*q.y,s*q.x+c*q.y);
+ float px=min(a0.w*3.73*uRes.y/P.w,uRes.y*(a1.w>3.5?3.:.15));px=max(px,1.1*uRt);float c=cos(a2.x),s=sin(a2.x);vec2 q=aU*vec2(a2.y,1.);q=vec2(c*q.x-s*q.y,s*q.x+c*q.y);
  gl_Position=P+vec4(q*px/uRes*P.w,0,0);vU=aU;vA=vec4(a1.w,a2.z,P.w,px);vC=vec4(a1.xyz,smoothstep(.5,1.5,P.w));}`;
 GLSL.dotFS = GLSL.common + `
 in vec2 vU;in vec4 vA;in vec4 vC;out vec4 o;uniform sampler2D uScene;uniform vec2 uPx;
@@ -440,7 +440,7 @@ void main(){vec3 c=texture(uTex,uv).rgb*.25;vec2 p=uPx*1.1;
  c+=(texture(uTex,uv+vec2(p.x,0)).rgb+texture(uTex,uv-vec2(p.x,0)).rgb+texture(uTex,uv+vec2(0,p.y)).rgb+texture(uTex,uv-vec2(0,p.y)).rgb)*.125;
  c+=(texture(uTex,uv+p).rgb+texture(uTex,uv-p).rgb+texture(uTex,uv+vec2(p.x,-p.y)).rgb+texture(uTex,uv+vec2(-p.x,p.y)).rgb)*.0625;o=vec4(c*uW,1);}`;
 GLSL.final = GLSL.common + `
-in vec2 uv;out vec4 o;uniform sampler2D uHdr,uBloom;uniform float uT,uCA,uBl,uAsp;uniform vec3 uWh;
+in vec2 uv;out vec4 o;uniform sampler2D uHdr,uBloom;uniform float uT,uCA,uBl,uAsp,uRt;uniform vec3 uWh;
 vec3 shoulder(vec3 x){vec3 a=min(x,vec3(.55));vec3 b=max(x-.55,0.);return a+.45*(1.-exp(-b/.45*.92));}
 void main(){vec2 p=uv-.5;float r2=dot(p*vec2(uAsp,1.)/max(uAsp,1.)*1.3,p*vec2(uAsp,1.)/max(uAsp,1.)*1.3);vec2 d=p*(.0008+.0075*r2)*uCA;
  vec3 c;c.r=texture(uHdr,uv+d).r;c.g=texture(uHdr,uv).g;c.b=texture(uHdr,uv-d).b;
@@ -451,13 +451,13 @@ void main(){vec2 p=uv-.5;float r2=dot(p*vec2(uAsp,1.)/max(uAsp,1.)*1.3,p*vec2(uA
  float l=dot(c,vec3(.25,.6,.15));c+=vec3(.0015,.0006,.004);
  c=mix(vec3(l),c,1.05);c=max(c-.0022,0.)*1.02;
  c=shoulder(c);c=pow(c,vec3(1./2.2));
- float g=h12(gl_FragCoord.xy+fract(uT)*vec2(713.,391.));c+=(g-.5)*.018;
+ float g=h12(floor(gl_FragCoord.xy/max(uRt,1.))+fract(uT)*vec2(713.,391.));c+=(g-.5)*.018;
  o=vec4(c,1);}`;
 
 // ---------- 爆炸：金色噴濺、蝴蝶、花 ----------
 // 金色噴濺：七八股像液體的金粉，全部在頂點著色器裡算
 GLSL.goldVS = GLSL.common + `
-uniform mat4 uVP;uniform vec2 uRes;uniform float uE;out vec4 vC;out float vZ;
+uniform mat4 uVP;uniform vec2 uRes;uniform float uE,uRt;out vec4 vC;out float vZ;
 void main(){float id=float(gl_VertexID);float j=floor(h11(id*.137+1.)*9.);float s=pow(h11(id*.311+2.),.75),a=6.2832*h11(id*.173+3.),h=h11(id*.219+4.);
  float ja=j*2.39996+.6;float jy=1.-2.*(j+.5)/9.;float js=sqrt(1.-jy*jy);vec3 d=normalize(vec3(cos(ja)*js,jy,sin(ja)*js)+.25*vec3(h11(j+7.)-.5,h11(j+8.)-.5,h11(j+9.)-.5));
  vec3 b=normalize(cross(d,vec3(.3,.2,.9))),u=cross(b,d);
@@ -468,7 +468,7 @@ void main(){float id=float(gl_VertexID);float j=floor(h11(id*.137+1.)*9.);float 
  vec3 n=vec3(vn3(p*2.3+j),vn3(p*2.3+19.),vn3(p*2.3+37.))-.5;float t=max(0.,uE-.12);p+=n*(.25+1.7*t)+d*t*.25*h;p.y-=.10*t*t;
  vec4 P=uVP*vec4(p,1);float life=1.-smoothstep(.45+1.1*h,.9+1.3*h,uE);
  if(P.w<.4||life<=0.){gl_Position=vec4(2,2,2,1);gl_PointSize=1.;return;}
- gl_Position=P;gl_PointSize=clamp((.013+.020*h*h)*(1.+1.6*exp(-uE*5.))*3.73*uRes.y/P.w,1.4,22.);float br=(.8+1.5*pow(h11(id*.71),4.)*2.)*life*(1.2+7.*exp(-uE*6.));
+ gl_Position=P;gl_PointSize=clamp((.013+.020*h*h)*(1.+1.6*exp(-uE*5.))*3.73*uRes.y/P.w,1.4*uRt,22.*uRt);float br=(.8+1.5*pow(h11(id*.71),4.)*2.)*life*(1.2+7.*exp(-uE*6.));
  vC=vec4(mix(vec3(1.,.58,.16),vec3(1.,.86,.50),h)*br,1);vZ=P.w;}`;
 GLSL.goldFS = GLSL.common + `
 in vec4 vC;in float vZ;out vec4 o;uniform sampler2D uScene;uniform vec2 uPx;

@@ -5,7 +5,8 @@ function createRenderer(canvas) {
   if (!gl) return null;
   if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) return null;
   const coarse = matchMedia('(pointer:coarse)').matches;
-  const Qh = { shard: coarse ? 256 : 512, sub: coarse ? 5 : 6, ms: coarse ? 2 : 4, steps: coarse ? 6 : 10, vsteps: coarse ? 10 : 18, volA: coarse ? [48, 80, 48] : [72, 116, 72], volB: coarse ? [28, 44, 28] : [40, 64, 40], dofN: coarse ? 14 : 28, frags: coarse ? 750 : 1300, maxDpr: coarse ? 1.6 : 2, bloom: 6 };
+  const Qh = { shard: coarse ? 256 : 512, sub: coarse ? 5 : 6, ms: 4, steps: coarse ? 6 : 16, vsteps: coarse ? 10 : 30, volA: coarse ? [48, 80, 48] : [72, 116, 72], volB: coarse ? [28, 44, 28] : [40, 64, 40], dofN: coarse ? 20 : 40, frags: coarse ? 750 : 1300, bloom: 6,
+    ss: coarse ? 1 : 2, maxDpr: coarse ? 2.5 : 3, maxPx: coarse ? 3.2e6 : 9.2e6 }; // ss：畫面用螢幕的幾倍解析度算再縮回來
 
   // ---- 編譯 ----
   const progs = {};
@@ -131,12 +132,12 @@ function createRenderer(canvas) {
   const proT = tex2(gl.RGBA16F, Stone.N, 1, gl.LINEAR), stH = tex2(f32 ? gl.RG32F : gl.RGBA16F, STW, STH, gl.NEAREST), stN = tex2(gl.RGBA16F, STW, STH, gl.LINEAR), stHf = fbo(stH), stNf = fbo(stN);
   function stoneMap(s, t) {
     gl.bindTexture(T2, proT); gl.texSubImage2D(T2, 0, 0, 0, Stone.N, 1, gl.RGBA, gl.FLOAT, s.data); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.viewport(0, 0, STW, STH);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, stHf); use('stoneH'); bind('uPro', 0, T2, proT); u4('uBox', SBOX); u1('uAmp', 1 - .72 * s.two); u1('uPh', 2.1); u1('uTwo', s.two); fsq();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, stHf); use('stoneH'); bind('uPro', 0, T2, proT); u4('uBox', SBOX); u1('uAmp', 1 - .72 * s.two); u1('uGk', s.k); u1('uTwo', s.two); fsq();
     gl.bindFramebuffer(gl.FRAMEBUFFER, stNf); use('stoneN'); bind('uH', 0, T2, stH); u4('uBox', SBOX); fsq();
   }
 
   // ---- 尺寸 ----
-  let W = 0, HH = 0, scale = 1, F = null;
+  let W = 0, HH = 0, scale = 1, F = null, ssK = 1, top = 1; // ssK：算圖解析度是螢幕的幾倍；top：scale 是 1 的時候的 ssK
   function free() { if (!F) return; for (const k in F) { const o = F[k]; if (Array.isArray(o)) o.forEach(x => { gl.deleteTexture(x.t); gl.deleteFramebuffer(x.f); }); else if (o && o.f) { if (o.t) gl.deleteTexture(o.t); if (o.c) gl.deleteRenderbuffer(o.c); if (o.d) gl.deleteRenderbuffer(o.d); gl.deleteFramebuffer(o.f); } } F = null; }
   let msaa = Math.min(Qh.ms, gl.getParameter(gl.MAX_SAMPLES) || 0);
   function build(w, h) {
@@ -144,9 +145,10 @@ function createRenderer(canvas) {
     F.scene = target(w, h);
     if (msaa > 1) { const f = gl.createFramebuffer(), c = rb(gl.RGBA16F, msaa), d = rb(gl.DEPTH_COMPONENT24, msaa); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, c); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d); F.ms = { f, c, d }; if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) { msaa = 0; return build(w, h); } }
     else { const d = rb(gl.DEPTH_COMPONENT24, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, F.scene.f); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d); F.scene.d = d; }
-    const hw = Math.max(1, w >> 1), hh = Math.max(1, h >> 1); F.back = target(Math.max(1, w >> 2), Math.max(1, h >> 2), 4); F.dof = target(hw, hh); F.hdr = target(w, h); F.bl = []; let bw = hw, bh = hh; for (let i = 0; i < Qh.bloom; i++) { F.bl.push(target(Math.max(2, bw), Math.max(2, bh))); bw >>= 1; bh >>= 1; }
+    const q = Math.max(1, ssK), nw = Math.round(w / q), nh = Math.round(h / q); // 螢幕的解析度
+    F.back = target(Math.max(1, nw >> 2), Math.max(1, nh >> 2), 4); F.dof = target(nw, nh); F.st = ssK > 1.05 ? target(nw, nh) : null; const hw = Math.max(1, nw >> 1), hh = Math.max(1, nh >> 1); F.pre = ssK > 1.4 ? target(nw, nh) : null; F.hdr = target(w, h); F.bl = []; let bw = hw, bh = hh; for (let i = 0; i < Qh.bloom; i++) { F.bl.push(target(Math.max(2, bw), Math.max(2, bh))); bw >>= 1; bh >>= 1; }
   }
-  function resize() { const r = canvas.getBoundingClientRect(), d = Math.min(window.devicePixelRatio || 1, Qh.maxDpr) * scale, w = Math.max(2, Math.round(r.width * d)), h = Math.max(2, Math.round(r.height * d)); if (w !== canvas.width || h !== canvas.height || !F) { canvas.width = w; canvas.height = h; build(w, h); } }
+  function resize() { const r = canvas.getBoundingClientRect(), dp = Math.min(window.devicePixelRatio || 1, Qh.maxDpr); top = Math.max(1, Math.min(Qh.ss, Math.sqrt(Qh.maxPx / Math.max(1, r.width * r.height)) / dp)); const d = dp * top * scale, w = Math.max(2, Math.round(r.width * d)), h = Math.max(2, Math.round(r.height * d)); if (w !== canvas.width || h !== canvas.height || !F) { canvas.width = w; canvas.height = h; ssK = top * scale; build(w, h); } }
 
   // ---- 矩陣 ----
   const mul = (a, b) => { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; };
@@ -195,7 +197,7 @@ function createRenderer(canvas) {
     const asp = W / HH, fov = 30 * Math.PI / 180, d = o.cam.dist, cp = Math.cos(o.cam.pitch), look = o.look || 0, eye = [Math.sin(o.cam.yaw) * cp * d, Math.sin(o.cam.pitch) * d + look, Math.cos(o.cam.yaw) * cp * d], fw = V.norm([-eye[0], look - eye[1], -eye[2]]), rl = o.cam.roll || 0, r0 = V.norm(V.cross(fw, [0, 1, 0])), u0 = V.cross(r0, fw), rt = [0, 1, 2].map(k => r0[k] * Math.cos(rl) + u0[k] * Math.sin(rl)), up = V.cross(rt, fw), E = o.boom === undefined ? -1 : o.boom, foc = d * (o.cam.f || 1), f = 1 / Math.tan(fov / 2), zn = .1, zf = 80;
     const view = new Float32Array([rt[0], up[0], -fw[0], 0, rt[1], up[1], -fw[1], 0, rt[2], up[2], -fw[2], 0, -V.dot(rt, eye), -V.dot(up, eye), V.dot(fw, eye), 1]);
     const proj = new Float32Array([f / asp, 0, 0, 0, 0, f, 0, 0, -(o.cam.x || 0), -(o.shift || 0) - (o.cam.y || 0), (zf + zn) / (zn - zf), -1, 0, 0, 2 * zf * zn / (zn - zf), 0]);
-    const VP = mul(proj, view), IVP = inv(VP), pix = 2 * Math.tan(fov / 2) / HH;
+    const VP = mul(proj, view), IVP = inv(VP), pix = 2 * Math.tan(fov / 2) / HH * ssK;
     // 畫面座標 → 世界座標，照原片的位置擺
     const spot = (u, v, z) => { const X = (u * 2 - 1 - (o.cam.x || 0)) * z * asp / f, Y = (1 - v * 2 - (o.shift || 0) - (o.cam.y || 0)) * z / f; return [0, 1, 2].map(k => eye[k] + fw[k] * z + rt[k] * X + up[k] * Y); };
     const fv = E < 0 && g < 1 ? (o.fw || 0) * (1 - sm(.985, 1, g)) : 0, sh = o.cam.shot, crv = fv > .003 && sh > 2, gat = crv && Gather.has(sh), tNow = Film.G0 + g * (Film.G1 - Film.G0), camQ = gat ? Q.basis(rt, up, [-fw[0], -fw[1], -fw[2]]) : null;
@@ -234,7 +236,7 @@ function createRenderer(canvas) {
     }
     // 給音晶折射用的背景
     const resolve = () => { if (msaa > 1) { gl.bindFramebuffer(gl.READ_FRAMEBUFFER, F.ms.f); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, F.scene.f); gl.blitFramebuffer(0, 0, W, HH, 0, 0, W, HH, gl.COLOR_BUFFER_BIT, gl.NEAREST); } };
-    resolve(); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.bindFramebuffer(gl.FRAMEBUFFER, F.back.f); gl.viewport(0, 0, F.back.w, F.back.h); use('down'); bind('uTex', 0, T2, F.scene.t); u2('uPx', 1.5 / W, 1.5 / HH); u1('uFirst', 0); fsq(); gl.bindTexture(T2, F.back.t); gl.generateMipmap(T2);
+    resolve(); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.bindFramebuffer(gl.FRAMEBUFFER, F.back.f); gl.viewport(0, 0, F.back.w, F.back.h); use('down'); bind('uTex', 0, T2, F.scene.t); u2('uPx', 1.5 * ssK / W, 1.5 * ssK / HH); u1('uFirst', 0); fsq(); gl.bindTexture(T2, F.back.t); gl.generateMipmap(T2);
     // 音晶本體
     gl.bindFramebuffer(gl.FRAMEBUFFER, sc); gl.viewport(0, 0, W, HH); gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE);
     for (const h of list) h.z = V.dot([h.M[12] - eye[0], h.M[13] - eye[1], h.M[14] - eye[2]], fw); list.sort((a, b) => a.z - b.z);
@@ -245,13 +247,18 @@ function createRenderer(canvas) {
     each(true); } gl.depthMask(true);
     if (stone) { gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); use('stone'); camU(); um('uIVP', IVP); bind('uHt', 0, T2, stN); bind('uEnv', 2, TC, envTex); bind('uNz', 6, T3, NZ.t); u4('uBox', SBOX); u4('uKey', stone.glow); u3('uOff', [0, 0, 0]); u1('uSc', 1); u1('uT', t); u1('uTwo', stone.two); u1('uBase', 0); u1('uMelt', melt);
       const w = stone.two, pl = [[0, .02, 1, .345], [-.50, 0, .866, .60], [.42, 0, .907, .47], [1, -.02 + .10 * w, 0, .60 + .10 * w], [.93, -.30 * w, .30, .62 + .05 * w], [-1, -.02, 0, .94 + .6 * w], [0, 0, -1, .44], [.7, 0, -.7, .62], [-.7, 0, -.7, .80 + .4 * w], [0, -1, 0, 3]], pa = new Float32Array(40); pl.forEach((p, i) => { const l = Math.hypot(p[0], p[1], p[2]); pa.set(p.map(v => v / l), i * 4); });
-      gl.uniform4fv(cur.get('uPl'), pa); ui('uNP', 10); ui('uN1', o.lite ? 36 : 72); ui('uN2', o.lite ? 14 : 30); ui('uBi', 3); fsq(); }
+      gl.uniform4fv(cur.get('uPl'), pa); ui('uNP', 10); ui('uN1', o.lite ? 36 : 72); ui('uN2', o.lite ? 14 : 30); ui('uBi', 3);
+      if (F.st) { // 先用螢幕解析度算一遍，再用高解析度只重算邊緣
+        gl.bindFramebuffer(gl.FRAMEBUFFER, F.st.f); gl.viewport(0, 0, F.st.w, F.st.h); gl.disable(gl.DEPTH_TEST); gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, -1]); u3('uFast', [0, 0, 0]); u1('uMelt', 0); bind('uS1', 9, T2, null); fsq();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, sc); gl.viewport(0, 0, W, HH); gl.enable(gl.DEPTH_TEST); u3('uFast', [Math.abs(ssK - 2) < .001 ? 2 : 1, -proj[10], proj[14]]); u1('uMelt', melt); bind('uS1', 9, T2, F.st.t);
+      } else { bind('uS1', 9, T2, null); u3('uFast', [0, 0, 0]); }
+      fsq(); }
     gl.disable(gl.CULL_FACE); gl.disable(gl.DEPTH_TEST); resolve(); if (msaa > 1) gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
     // 景深
     gl.bindFramebuffer(gl.FRAMEBUFFER, F.dof.f); gl.viewport(0, 0, F.dof.w, F.dof.h); use('dof'); bind('uScene', 0, T2, F.scene.t); u2('uPx', 1 / F.dof.w, 1 / F.dof.h); u1('uFocus', foc); const dk = 1 - (o.cam.crisp || 0) + 2.6 * pr * (o.cam.shot === 0 ? 1 : 0), df = o.cam.def || 0, mx = F.dof.h * (.020 * (.25 + .75 * Math.min(2, dk)) + df); u1('uDef', F.dof.h * df); u1('uDz', o.cam.shot === 0 ? .13 - .10 * pr : .13); u1('uMax', mx); u1('uK', F.dof.h * .026 * dk); ui('uN', Math.round((o.lite ? 10 : Qh.dofN) * (1 + Math.min(1.6, df * 60)))); fsq();
     gl.bindFramebuffer(gl.FRAMEBUFFER, F.hdr.f); gl.viewport(0, 0, W, HH); use('mix'); bind('uScene', 0, T2, F.scene.t); bind('uDof', 1, T2, F.dof.t); u2('uPx', 1 / F.dof.w, 1 / F.dof.h); fsq();
     // 加亮層
-    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); const add = () => { camU(); bind('uScene', 0, T2, F.scene.t); u2('uPx', 1 / W, 1 / HH); u2('uRes', W * .5, HH * .5); u1('uT', t); };
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); const add = () => { camU(); bind('uScene', 0, T2, F.scene.t); u2('uPx', 1 / W, 1 / HH); u2('uRes', W * .5, HH * .5); u1('uRt', ssK); u1('uT', t); };
     if (E < 0) { use('line'); add(); u1('uTn', sh > 2 ? fv : 0); u1('uLk', 1 - fv * (sh === 7 ? .93 : sh === 6 ? .55 : sh === 5 ? .45 : 0)); u1('uG', g); drawInst(lineM); } else { use('gold'); add(); u1('uE', E); gl.bindVertexArray(vaoNone); gl.drawArrays(gl.POINTS, 0, GOLD); }
     let live = 0; sparks.forEach((s, i) => { s.t += dt; const L = .15, on = s.t >= 0 && s.t < L; const k = on ? s.k * (s.t < .02 ? .6 : 1) * Math.pow(1 - s.t / L, .55) * calm : 0, st = Math.floor(Math.max(0, s.t) / .042); if (k > 0) live++; sparkM.data.set([s.r || 1, s.y || 0, (s.a || 0) + st * .05, s.l || 1, ((s.sd || 0) + st * .013) % 1, k * 1.15, s.w || .01, s.j || 1, s.sl || 0, 0, 0, 0], i * 12); });
     if (live) { upload(sparkM); use('spark'); add(); u4('uTiltQ', TILT); drawInst(sparkM); }
@@ -269,9 +276,9 @@ function createRenderer(canvas) {
     if (c) { gl.blendFunc(gl.ONE, gl.ONE); upload(dotM, c); use('dot'); add(); drawInst(dotM, c); }
     gl.disable(gl.BLEND);
     // 泛光
-    let src = F.hdr; use('down'); F.bl.forEach((b, i) => { gl.bindFramebuffer(gl.FRAMEBUFFER, b.f); gl.viewport(0, 0, b.w, b.h); bind('uTex', 0, T2, src.t); u2('uPx', 1 / src.w, 1 / src.h); u1('uFirst', i ? 0 : 1); fsq(); src = b; });
+    let src = F.hdr; use('down'); (F.pre ? [F.pre, ...F.bl] : F.bl).forEach((b, i) => { gl.bindFramebuffer(gl.FRAMEBUFFER, b.f); gl.viewport(0, 0, b.w, b.h); bind('uTex', 0, T2, src.t); u2('uPx', 1 / src.w, 1 / src.h); u1('uFirst', i ? 0 : 1); fsq(); src = b; });
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); use('up'); for (let i = F.bl.length - 1; i > 0; i--) { const a = F.bl[i], b = F.bl[i - 1]; gl.bindFramebuffer(gl.FRAMEBUFFER, b.f); gl.viewport(0, 0, b.w, b.h); bind('uTex', 0, T2, a.t); u2('uPx', 1 / a.w, 1 / a.h); u1('uW', .80); fsq(); } gl.disable(gl.BLEND);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, HH); use('final'); bind('uHdr', 0, T2, F.hdr.t); bind('uBloom', 1, T2, F.bl[0].t); u1('uT', t); u1('uAsp', asp); u1('uCA', 1 + S.flash * 1.1 * calm); u1('uBl', .17 + (E >= 0 ? .05 : 0)); u3('uWh', [(o.cam.disc || 0), (o.cam.white || 0) * calm, (o.cam.hot || 0) * calm]); fsq();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, HH); use('final'); bind('uHdr', 0, T2, F.hdr.t); bind('uBloom', 1, T2, F.bl[0].t); u1('uT', t); u1('uAsp', asp); u1('uCA', 1 + S.flash * 1.1 * calm); u1('uBl', .17 + (E >= 0 ? .05 : 0)); u1('uRt', ssK); u3('uWh', [(o.cam.disc || 0), (o.cam.white || 0) * calm, (o.cam.hot || 0) * calm]); fsq();
   }
-  return { gl, frame, LK, hitX, hitO, setForm, S, forms, get scale() { return scale; }, set scale(v) { scale = v; }, info: () => ({ W, H: HH, msaa, coarse, scale, shard: SS }) };
+  return { gl, frame, LK, hitX, hitO, setForm, S, forms, get scale() { return scale; }, set scale(v) { scale = v; }, get rt() { return ssK; }, get top() { return top; }, info: () => ({ W, H: HH, msaa, coarse, scale, rt: ssK, shard: SS }) };
 }

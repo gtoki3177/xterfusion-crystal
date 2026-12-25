@@ -31,6 +31,6 @@ const Film = (() => {
     const p = sm(48.4, BOOM, t); return { rot: turn(t), yaw: spin(t), pitch: mix(.34, .02, sm(42.5, 46.5, t)) - .10 * sm(47, 49, t), dist: Math.exp(mix(Math.log(D[i][1]), Math.log(D[i + 1][1]), k)), x: 0, y: 0, roll: .05 * Math.sin(t * 1.3), f: 1 + 3 * sm(BOOM - .55, BOOM - .15, t), arcs: .4 * (1 - sm(44, 47.5, t)), warm: 4 * p, disc: t > BOOM - .10 ? 1 : 0, hot: t > BOOM - .10 ? 0 : sm(48.8, BOOM, t) };
   }
   // 炸開之後：慢慢繞，最後往光裡推
-  function boom(t) { const e = t - BOOM, n = sm(1.45, END - BOOM, e); return { yaw: .9 + e * .16, pitch: .10 - .05 * e, dist: mix(9.4 + .9 * (1 - Math.exp(-e * 5)), 4.6, n * n), x: -.10, y: -.02, roll: .03 * e, f: 1, white: sm(END - BOOM - .16, END - BOOM, e), e }; }
+  function boom(t) { const e = t - BOOM, n = sm(1.2, END - BOOM, e); return { yaw: .9 + e * .16, pitch: .10 - .05 * e, dist: mix(9.4 + .9 * (1 - Math.exp(-e * 5)), 4.6, n * n), x: -.10, y: -.02, roll: .03 * e, f: 1, e }; }
   return { grow, LEAD, run, boom, R0, BOOM, END, G0, G1, SHOTS };
 })();

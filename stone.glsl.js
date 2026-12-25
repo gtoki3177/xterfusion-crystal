@@ -1,6 +1,6 @@
 // 第一顆石頭的著色器：斷面高度圖 → 逐像素走進石頭裡
 GLSL.stoneFn = `
-uniform sampler2D uPro;uniform vec4 uBox;uniform float uAmp,uPh,uTwo;const float ZR=-.10,ZF=.34;
+uniform sampler2D uPro;uniform vec4 uBox;uniform float uAmp,uGk,uTwo;float uPh;const float ZR=-.10,ZF=.34;
 float frontZ(float x){return ZF-.42*pow(abs(x+.02),2.2);}
 vec3 h33(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yxz+33.33);return fract((p.xxy+p.yxx)*p.zyx);}
 // 貝殼狀斷口：每一格是一個淺碗，碗和碗交在一起就是銳利的稜
@@ -12,9 +12,9 @@ float detail(vec2 p,out float cr){vec2 w=p+(vec2(vn3(vec3(p*2.1,uPh*.3)),vn3(vec
  float c1,c2,c3;float a=scoop(w*vec2(2.3,2.9),1.,1.1,c1)-.5,b=scoop(w*vec2(5.6,6.6)+3.,2.,1.2,c2)-.5,c=scoop(w*15.+5.,3.,1.2,c3)-.5;
  cr=min(c1,min(c2*1.3,c3*3.));
  float rip=sin((a+b*.4)*38.+vn3(vec3(p*5.,1.))*6.)*smoothstep(.0,.25,c1);
- return a*.150+b*.062+c*.0125+rip*.0016+(vn3(vec3(p*46.,uPh))-.5)*.0042+(vn3(vec3(p*110.,uPh))-.5)*.0016;}
+ return a*.150+b*.080+c*.019+rip*.0016+(vn3(vec3(p*46.,uPh))-.5)*.0042+(vn3(vec3(p*110.,uPh))-.5)*.0016;}
 float hgt(vec2 q,out float cr){vec4 a=texture(uPro,vec2((q.x-uBox.x)/(uBox.y-uBox.x)*(127./128.)+.5/128.,.5));float zf=frontZ(q.x),s=clamp((q.y-ZR)/max(zf-ZR,.05),0.,1.);
- float d=detail(q,cr),bowl=mix(4.*s*(1.-s)*.16,0.,uTwo);
+ float c0,c1;uPh=2.1;vec2 q2=q+vec2(uTwo*3.,0.);float d0=detail(q2,c0);uPh=5.3;float d1=detail(q2+vec2(4.7,2.9),c1);cr=mix(c0,c1,uGk);float d=mix(d0,d1,uGk)+(vn3(vec3(q2*3.1,8.))-.5+.5*(vn3(vec3(q2*7.3,3.))-.5))*.95*(uGk-.5),bowl=mix(4.*s*(1.-s)*.16,0.,uTwo);
  float b=mix(a.r,a.g,mix(smoothstep(0.,1.,s),s,uTwo))-bowl-max(0.,ZR-q.y)*mix(.55,1.3,uTwo);
  return b+(d+.02)*uAmp*mix(.55,1.,min(1.,abs(q.y-ZR)*6.));}
 `;
@@ -28,6 +28,7 @@ void main(){ivec2 p=ivec2(gl_FragCoord.xy),m=textureSize(uH,0)-1;vec4 c=texelFet
 GLSL.stoneFS = GLSL.common + `precision highp sampler3D;
 in vec2 uv;out vec4 o;
 uniform sampler2D uHt;uniform sampler3D uNz;uniform samplerCube uEnv;uniform vec4 uBox,uKey,uPl[10];uniform vec3 uCam,uFwd,uOff;uniform mat4 uVP,uIVP;uniform float uT,uTwo,uSc,uBase,uMelt;uniform int uNP,uN1,uN2,uBi;
+uniform sampler2D uS1;uniform vec3 uFast; // 第二遍：x 是不是第二遍，yz 把距離換成深度
 vec4 ht(vec2 q){return textureLod(uHt,(q-uBox.xz)/(uBox.yw-uBox.xz),0.);}
 float up(vec3 p){return p.y-ht(p.xz).r;}
 float nz(vec3 p){return textureLod(uNz,p,0.).r;}
@@ -39,6 +40,11 @@ vec3 facets(vec3 p,vec3 d){vec3 w=p*vec3(3.6,2.6,3.6)+(vec3(vn3(p*3.),vn3(p*3.+9
  for(int k=0;k<uBi*uBi*uBi;k++){vec3 g=vec3(k%uBi,(k/uBi)%uBi,k/(uBi*uBi))-1.;float h=h13(i+g+3.1);vec3 c=g+.5+(vec3(h,fract(h*17.3),fract(h*91.7))-.5)*.8-f;float v=dot(c,c);if(v<a){b=a;a=v;id=h;}else b=min(b,v);}
  return vec3(id,b-a,fract(id*37.7));}
 void main(){
+ // 第二遍（高解析度）：平順的地方直接用第一遍的顏色，只有輪廓和稜線重算
+ if(uFast.x>.5){ivec2 m=textureSize(uS1,0),q=clamp(ivec2(uv*vec2(m)),ivec2(0),m-1);vec4 c=texelFetch(uS1,q,0);float a0=c.a,a1=c.a,l0=9.,l1=0.;
+  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec4 k=texelFetch(uS1,clamp(q+ivec2(x,y),ivec2(0),m-1),0);a0=min(a0,k.a);a1=max(a1,k.a);float l=dot(k.rgb,vec3(.3,.5,.2));l=l/(.25+l);l0=min(l0,l);l1=max(l1,l);}
+  if(a1<0.)discard;
+  if(a0>0.&&a1-a0<.03*a0&&l1-l0<.22){if(uMelt>0.&&h12(gl_FragCoord.xy+17.)<uMelt)discard;vec4 u=uFast.x>1.5?c:textureLod(uS1,uv,0.);gl_FragDepth=(uFast.y*u.a+uFast.z)/u.a*.5+.5;o=u;return;}}
  if(uMelt>0.&&h12(gl_FragCoord.xy+17.)<uMelt)discard;
  vec2 s=uv*2.-1.;vec4 A=uIVP*vec4(s,1,1);vec3 ro=(uCam-uOff)/uSc,rd=normalize(A.xyz/A.w-uCam);
  float t0=0.,t1=99.;int fi=-1;for(int i=0;i<uNP;i++){float a=dot(uPl[i].xyz,rd),b=uPl[i].w-dot(uPl[i].xyz,ro);if(abs(a)<1e-5){if(b<0.)discard;continue;}float t=b/a;if(a<0.){if(t>t0){t0=t;fi=i;}}else t1=min(t1,t);}
@@ -74,6 +80,7 @@ void main(){
   vec3 o1=refract(T,M,1.36);bool tir=dot(o1,o1)<.01;vec3 R1=reflect(T,M);vec3 k=q-K;float near=exp(-dot(k,k)*3.2)*uKey.w;
   vec3 e=textureLod(uEnv,tir?R1:o1,2.2).rgb*vec3(.55,.50,.92)*.12;float on=step(.50,fc.x)*smoothstep(.0,.05,fc.y),grain=.72+.56*nf(q*2.9);
   e+=vec3(.80,.80,1.08)*on*grain*(.03+1.5*near)*mix(1.,.35,uTwo);acc+=thr*e*(cap?1.:.30);}
+ if(cap)acc*=mix(.34+.85*pow(max(dot(N,normalize(vec3(-.55,.50,.67))),0.),1.5),1.,uTwo*.6); // 斷面照朝向分明暗，亮的地方才看得出一片一片
  vec3 c=acc;
  // ---- 表面 ----
  vec3 R=reflect(rd,N);vec3 rf=textureLod(uEnv,R,cap?1.2:3.5).rgb;c=mix(c,rf*vec3(.86,.84,1.1),F*(cap?mix(.75,.25,uTwo):.10))+rf*vec3(.020,.017,.034)*(cap?1.:.4);

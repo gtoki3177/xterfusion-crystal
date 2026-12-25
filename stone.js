@@ -33,22 +33,26 @@ const Stone = (() => {
     const o = new Float32Array(N); let j = 0; for (let i = 0; i < N; i++) { const x = X0 + (X1 - X0) * i / (N - 1); while (j < P.length - 2 && x > P[j + 1][0]) j++; const a = P[j], b = P[j + 1]; o[i] = x < P[0][0] ? P[0][1] - (P[0][0] - x) * 2.2 : x > P[P.length - 1][0] ? P[P.length - 1][1] - (x - P[P.length - 1][0]) * 2.2 : mix(a[1], b[1], (x - a[0]) / (b[0] - a[0])); } o.lo = P[0][0]; o.hi = P[P.length - 1][0]; return o;
   }
   const COL = KEY.map(([t, a, b]) => { const c = cam(t); return { a: column(a, c, ZR), b: column(b, c, null) }; });
-  // 石頭的形狀固定，整塊用同一個速度往上長（不邊長邊變形）。量到的點先扣掉上升的距離再平均，就是形狀
+  // 斷面上每一點各自等速往上長，但每一點的速度不一樣：每一欄照原片量到的點擬合一條直線，斷面的細節再由著色器各自從一種破法等速長成另一種
   const X = n => X0 + (X1 - X0) * n / (N - 1), pick = (c, x) => { const f = Math.min(N - 1.001, Math.max(0, (x - X0) / (X1 - X0) * (N - 1))), i = Math.floor(f); return mix(c[i], c[i + 1], f - i); };
-  const UP = .42, FREE = .26, avg = a => a.reduce((x, y) => x + y) / a.length, M = 97; // 上升速度：照原片的鏡頭、自由視角（鏡頭不動，慢一點才不會長出畫面）
-  const FIT = [q => q > 0 && q < CUT, q => q > CUT].map(f => {
-    const I = KEY.map((k, i) => i).filter(i => f(KEY[i][0])), lo = avg(I.map(i => COL[i].a.lo)), hi = avg(I.map(i => COL[i].a.hi)), one = s => Array.from({ length: M }, (_, m) => avg(I.map(i => { const c = COL[i]; return pick(c[s], c.a.lo + (c.a.hi - c.a.lo) * m / (M - 1)) - UP * KEY[i][0]; })));
-    const J = GLOW.filter(g => f(g[0])).map(g => { const p = onZ(cam(g[0]), g[1], g[2], 0); p[1] -= UP * g[0]; return [...p, g[3]]; }), A = one('a'), B = one('b'), o = new Float32Array(N * 2);
-    for (let n = 0; n < N; n++) { const x = X(n), u = (x - lo) / (hi - lo), m = Math.min(M - 1.001, Math.max(0, u * (M - 1))), i = Math.floor(m), out = (u < 0 ? lo - x : u > 1 ? x - hi : 0) * 2.2; o[n * 2] = mix(A[i], A[i + 1], m - i) - out; o[n * 2 + 1] = mix(B[i], B[i + 1], m - i) - out; }
-    return { o, lo, hi, glow: [0, 1, 2, 3].map(n => avg(J.map(j => j[n]))) }; });
+  const FREE = .62, avg = a => a.reduce((x, y) => x + y) / a.length, M = 97; // 自由視角鏡頭不動，整體慢一點才不會長出畫面
+  const line = (T, Y) => { const mt = avg(T), my = avg(Y); let p = 0, q = 0; T.forEach((t, i) => { p += (t - mt) * (Y[i] - my); q += (t - mt) * (t - mt); }); return [my - p / q * mt, p / q]; };
+  const blur = (a, r) => a.map((_, i) => { let s = 0, w = 0; for (let k = -r * 2; k <= r * 2; k++) { const j = Math.min(a.length - 1, Math.max(0, i + k)), g = Math.exp(-k * k / (r * r)); s += a[j] * g; w += g; } return s / w; });
+  const FIT = [[q => q > 0 && q < CUT, 0], [q => q > CUT, .06]].map(([f, add]) => {
+    const I = KEY.map((k, i) => i).filter(i => f(KEY[i][0])), T = I.map(i => KEY[i][0]), mt = avg(T), lo = avg(I.map(i => COL[i].a.lo)), hi = avg(I.map(i => COL[i].a.hi));
+    const one = s => { const L = Array.from({ length: M }, (_, m) => line(T, I.map(i => { const c = COL[i]; return pick(c[s], c.a.lo + (c.a.hi - c.a.lo) * m / (M - 1)); }))), v = blur(L.map(l => Math.min(.80, Math.max(.26, l[1])) + add), 3); return { v, p: L.map((l, i) => l[0] + (l[1] - v[i]) * mt) }; };
+    const J = GLOW.filter(g => f(g[0])), G = J.map(g => [...onZ(cam(g[0]), g[1], g[2], 0), g[3]]), A = one('a'), B = one('b'), o = new Float32Array(N * 4);
+    for (let n = 0; n < N; n++) { const x = X(n), u = (x - lo) / (hi - lo), m = Math.min(M - 1.001, Math.max(0, u * (M - 1))), i = Math.floor(m), out = (u < 0 ? lo - x : u > 1 ? x - hi : 0) * 2.2; [A, B].forEach((c, k) => { o[n * 4 + k] = mix(c.p[i], c.p[i + 1], m - i) - out; o[n * 4 + 2 + k] = mix(c.v[i], c.v[i + 1], m - i); }); }
+    const gv = avg(A.v); return { o, lo, hi, gv, glow: [0, 1, 2, 3].map(n => avg(G.map((g, i) => g[n] - (n === 1 ? gv * J[i][0] : 0)))) }; });
   const RISE = .85, TAU = .30, rise = t => RISE * Math.exp(-(t + .52) / TAU); // 開頭從畫面底下上來，速度一路平順地降到等速
   const data = new Float32Array(N * 4);
   // fw：1 照原片（3.133 秒切鏡時換成第 2 鏡的角度量到的形狀），0 自由視角（從頭到尾同一塊）
   function at(t, fw) {
-    const [A, B] = FIT, two = t < CUT ? 0 : fw, y = mix(FREE, UP, fw) * t - (t < CUT ? rise(t) : 0); let top = -9;
-    for (let n = 0; n < N; n++) { const h = mix(A.o[n * 2], B.o[n * 2], two) + y; data[n * 4] = h; data[n * 4 + 1] = mix(A.o[n * 2 + 1], B.o[n * 2 + 1], two) + y; if (h > top) top = h; }
-    const glow = [0, 1, 2, 3].map(n => mix(A.glow[n], B.glow[n], two)); glow[1] += y; glow[3] *= .35 + .65 * sm(-.52, .3, t);
-    return { data, top, lo: mix(A.lo, B.lo, two), hi: mix(A.hi, B.hi, two), glow, two };
+    const [A, B] = FIT, two = t < CUT ? 0 : fw, T = mix(FREE, 1, fw) * t, r = t < CUT ? rise(t) : 0; let top = -9; const H = (F, n) => F.o[n] + F.o[n + 2] * T;
+    for (let n = 0; n < N * 4; n += 4) { const h = mix(H(A, n), H(B, n), two) - r; data[n] = h; data[n + 1] = mix(H(A, n + 1), H(B, n + 1), two) - r; if (h > top) top = h; }
+    const glow = [0, 1, 2, 3].map(n => mix(A.glow[n], B.glow[n], two)); glow[1] += mix(A.gv, B.gv, two) * T - r; glow[3] *= .35 + .65 * sm(-.52, .3, t);
+    const k = mix((t + .52) / (END + 1.22), t < CUT ? (t + .52) / (CUT + .52) : (t - CUT) / (END - CUT), fw); // 斷面從第一種破法長到第二種，走到哪裡（等速）
+    return { data, top, lo: mix(A.lo, B.lo, two), hi: mix(A.hi, B.hi, two), glow, two, k };
   }
   return { at, cam, basis, onZ, N, X0, X1, ZR, ZF, CUT, END, KEY, COL };
 })();

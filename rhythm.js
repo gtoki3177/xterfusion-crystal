@@ -46,5 +46,20 @@ const Rhythm = (() => {
       lazy.last = t - due < .05 ? due : t; lazy.queued = false; lazy.i++; return Object.assign({ wait: Math.max(0, due - t), end }, h);
     }
   };
-  return { match, press, rush, lazy, phrases: P, reset() { H = []; xs = []; os = 0; sure = false; prev = null; last = -1; } };
+  // 照原曲的順序一下一下打，COMBO 就一直加；按錯鍵、節奏跑掉、停太久就斷。從第 1 句第 1 下打到最後都沒斷過才是 Pure Memory
+  const combo = {
+    IDLE: 4, n: 0, i: 0, t: -9, clean: false, known: false, // known：已經看得出打到哪了
+    reset() { combo.n = combo.i = 0; combo.t = -9; combo.clean = combo.known = false; },
+    // r 是 press() 認出來的結果。回傳現在的 COMBO（還看不出是照著打之前是 0）、有沒有打完、有沒有全程沒斷
+    press(kind, t, r) {
+      const gap = t - combo.t, h = SEQ[combo.i], b = SEQ[combo.i - 1]; combo.t = t; const on = combo.n > 0 || combo.known; let ok = on && h && h.kind === kind;
+      if (ok) { const g = h.t - b.t, same = b.kind === kind && b.phrase === h.phrase; ok = same ? Math.abs(gap - g) < Math.max(.09, g * .42) : gap > g * .4 && gap < combo.IDLE; } // 同半句裡照節奏；換手、換句可以等一下
+      if (ok) { combo.i++; if (++combo.n > 2) combo.known = true; }
+      else if (combo.known && combo.n && h && gap < combo.IDLE) { combo.i++; combo.n = 0; combo.clean = false; } // 這一下斷掉，從下一下重新算
+      else if (r.sure && r.phrase + r.n > 0) { combo.i = SEQ.findIndex(s => s.phrase === r.phrase && s.kind === kind && s.n === r.n) + 1; combo.n = r.n + 1; combo.clean = kind === 'x' && r.phrase === 0; combo.known = true; } // 斷了之後從認得出來的那一句接著算
+      else { combo.n = combo.i = kind === 'x' ? 1 : 0; combo.clean = kind === 'x'; combo.known = false; }
+      return { n: combo.known ? combo.n : 0, end: combo.known && combo.i > 2 && combo.i === SEQ.length, pure: combo.clean && combo.i === SEQ.length };
+    }
+  };
+  return { match, press, rush, lazy, combo, SEQ, phrases: P, reset() { combo.reset(); H = []; xs = []; os = 0; sure = false; prev = null; last = -1; } };
 })();

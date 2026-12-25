@@ -87,9 +87,22 @@ body.bare #hide{opacity:.4}
 body.gated header,body.gated footer{visibility:hidden}
 #mv{position:fixed;inset:0;z-index:3;background:#000;opacity:0;pointer-events:none}
 #mv.on{opacity:1;pointer-events:auto;cursor:pointer}
-#mv video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
-#again{position:absolute;inset:0;width:100%;display:flex;align-items:flex-end;justify-content:center;padding:0 20px max(32px,env(safe-area-inset-bottom));font-size:17px;color:var(--ink);text-shadow:0 0 8px #000,0 0 18px #000;opacity:0;transition:opacity .6s;outline:0}
+#mv video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+#again{position:absolute;inset:0;width:100%;display:grid;place-items:center;padding:20px;font-weight:600;font-size:clamp(30px,6vw,92px);letter-spacing:.12em;text-indent:.12em;line-height:1.5;text-wrap:balance;color:#fff;text-shadow:0 0 24px #0a0614,0 0 60px #0a0614;background:radial-gradient(closest-side,#0a0614b3,#0a061400);opacity:0;transition:opacity .9s,transform .6s cubic-bezier(.2,.7,.2,1);outline:0}
 #mv.ask #again{opacity:1}
+#mv.go #again{transform:scale(1.08)}
+#door{position:fixed;inset:0;z-index:5;overflow:hidden;visibility:hidden;--s:max(100vw / 1280,100vh / 960)}
+#door.on{visibility:visible}
+#door img{position:absolute;top:50%;height:calc(965 * var(--s));margin-top:calc(-482.5 * var(--s));max-width:none}
+#door .l{right:calc(64 * var(--s));z-index:1}
+#door .r{right:0}
+#pm{position:fixed;left:50%;top:50%;width:0;height:0;z-index:2;visibility:hidden;pointer-events:none}
+#pm.on{visibility:visible}
+#pm>*{position:absolute;left:0;top:0;max-width:none;opacity:0;will-change:transform,opacity}
+#pm i{background:#000}
+#combo{position:fixed;left:0;right:0;top:11vh;margin:0;text-align:center;font:400 clamp(52px,11vh,120px)/1 Geosans,"Exo 2",sans-serif;color:#9c68cc;pointer-events:none;opacity:0;transition:opacity .25s}
+#combo.on{opacity:1;transition-duration:0s}
+body.bare #combo{display:none}
 #msg{position:fixed;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--soft);pointer-events:none}
 
 @media(max-width:760px) and (min-height:481px){
@@ -111,6 +124,9 @@ body.gated header,body.gated footer{visibility:hidden}
 <div id="gate" role="progressbar" aria-label="載入中" aria-valuemin="0" aria-valuemax="100"><div class="track"><i id="bar"></i></div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3l15 9-15 9z"/></svg></div>
 <p id="fps" hidden></p>
 <div id="mv"><button id="again">按任意處重新生成音晶</button></div>
+<p id="combo" aria-hidden="true"></p>
+<div id="pm" aria-hidden="true"></div>
+<div id="door" aria-hidden="true"></div>
 
 <header>
  <h1>音晶模擬器</h1>
@@ -145,6 +161,8 @@ body.gated header,body.gated footer{visibility:hidden}
 <script src="rhythm.js"></script>
 <script src="audio.js"></script>
 <script src="render.js"></script>
+<script src="arc-data.js"></script>
+<script src="arc.js"></script>
 <script src="main.js"></script>
 </body>
 </html>

@@ -1,8 +1,8 @@
 // 生長、最後的加速和爆炸播 song.mp3（原曲片段）；手動按的 X、O 用 hits.mp3（同一段原曲的單音，補了尾音）。還沒載入完之前先用 samples.js 的短採樣。
 const Drums = (() => {
-  let ctx = null, master, bus, bufs = {}, hits = null, voices = [], muted = false, song = null, failed = false, cur = null; const vol = .8;
+  let ctx = null, master, bus, bufs = {}, hits = null, tail = null, voices = [], muted = false, song = null, failed = false, cur = null; const vol = .8;
   // 開頁就先下載並解碼，不用等使用者點（離線的音訊環境不受「要先點一下」限制）
-  const got = [0, 0], size = [1717292, 1207244]; let left = 2;
+  const got = [0, 0, 0], size = [1717292, 1207244, 0]; let left = 2;
   async function load(url, n) {
     const pack = window.OFFLINE && window.OFFLINE[url]; // 離線版：音檔直接包在網頁裡（雙擊開的網頁不能用 fetch）
     const r = pack ? new Response(Uint8Array.from(atob(pack), c => c.charCodeAt(0))) : await fetch(url); if (!r.ok) throw 0; let b;
@@ -10,7 +10,7 @@ const Drums = (() => {
     got[n] = size[n]; const O = window.OfflineAudioContext || window.webkitOfflineAudioContext; return new Promise((ok, no) => { const p = new O(2, 1, 48000).decodeAudioData(b, ok, no); if (p && p.catch) p.catch(no); });
   }
   load(SONG.file, 0).then(d => { song = d; }).catch(() => { failed = true; }).finally(() => left--);
-  load(SONG.hits, 1).then(d => { hits = d; }).catch(() => { }).finally(() => left--);
+  load(SONG.hits, 1).then(d => { hits = d; }).catch(() => { }).finally(() => left--).then(() => load(SONG.tail, 2)).then(d => { tail = d; }).catch(() => { }); // 加速段開始到片尾的原片聲音，不擋開場
   // WAV 自己拆：同步就能用，第一下按下去不會等解碼
   function wav(c, b64) {
     const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
@@ -29,7 +29,7 @@ const Drums = (() => {
     try { ctx = new AC({ latencyHint: 'interactive' }); } catch (e) { return null; }
     master = ctx.createGain(); master.gain.value = muted ? 0 : vol; const cap = ctx.createDynamicsCompressor(); cap.threshold.value = -2; cap.knee.value = 0; cap.ratio.value = 20; cap.attack.value = .001; cap.release.value = .08; const trim = ctx.createGain(); trim.gain.value = .9; master.connect(cap); cap.connect(trim); trim.connect(ctx.destination);
     bus = ctx.createGain(); const lim = ctx.createDynamicsCompressor(), out = ctx.createGain(); bus.gain.value = .9; lim.threshold.value = -7; lim.knee.value = 5; lim.ratio.value = 10; lim.attack.value = .002; lim.release.value = .14; out.gain.value = 1.12; bus.connect(lim); lim.connect(out); out.connect(master);
-    for (const k of ['x', 'o']) bufs[k] = wav(ctx, SAMPLES[k]);
+    for (const k of ['x', 'o']) bufs[k] = wav(ctx, SAMPLES[k]); warm();
     if (ctx.state === 'suspended') ctx.resume();
     return ctx;
   }
@@ -42,13 +42,18 @@ const Drums = (() => {
     voices.push(v); s.onended = () => { const i = voices.indexOf(v); if (i >= 0) voices.splice(i, 1); g.disconnect(); };
     if (voices.length > 16) { const o = voices.shift(); o.g.gain.cancelScheduledValues(t); o.g.gain.setTargetAtTime(0, t, .02); o.s.stop(t + .12); }
   }
+  // 加速段（tail 有載到時）一路播到片尾，中間不換檔，切到原片時聲音不會斷
   // 從 from 秒開始播原曲，到 until 收掉。song.mp3 比時間表的 0 秒早 SONG.lead 秒開始，所以 from 可以是負的
   function play(from, until) {
-    if (!init() || !song) return false; stop(); const s = ctx.createBufferSource(), g = ctx.createGain(), t = ctx.currentTime + .012, z = t + until - from;
-    s.buffer = song; s.connect(g); g.connect(master); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + .006); g.gain.setValueAtTime(1, Math.max(t + .007, z - .09)); g.gain.linearRampToValueAtTime(0, Math.max(t + .01, z)); s.start(t, from + SONG.lead, until - from + .05); cur = { s, g, t, from }; return true;
+    if (!init() || !song) return false; stop(); const T = tail && from > SONG.grow[1]; if (T) until = SONG.tailAt + tail.duration; const s = ctx.createBufferSource(), g = ctx.createGain(), t = ctx.currentTime + .012, z = t + until - from;
+    s.buffer = T ? tail : song; s.connect(g); g.connect(master); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + .006); g.gain.setValueAtTime(1, Math.max(t + .007, z - .09)); g.gain.linearRampToValueAtTime(0, Math.max(t + .01, z)); s.start(t, T ? from - SONG.tailAt : from + SONG.lead, until - from + .05); cur = { s, g, t, from, full: !!T }; return true;
   }
-  function stop() { if (!cur) return; const c = cur, t = ctx.currentTime; cur = null; try { c.g.gain.cancelScheduledValues(t); c.g.gain.setValueAtTime(c.g.gain.value, t); c.g.gain.setTargetAtTime(0, t, .02); c.s.stop(t + .15); } catch (e) { } }
+  const fx = {}; // 門和 Pure Memory 的音效
+  async function sfx(k, v = 1) { try { if (!init()) return; if (!fx[k]) fx[k] = await ctx.decodeAudioData(Uint8Array.from(atob(ARC['s_' + k]), c => c.charCodeAt(0)).buffer); const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = fx[k]; g.gain.value = v; s.connect(g); g.connect(master); s.start(); } catch (e) { } }
+  function warm() { for (const k of ['close', 'open', 'pm']) if (!fx[k]) ctx.decodeAudioData(Uint8Array.from(atob(ARC['s_' + k]), c => c.charCodeAt(0)).buffer).then(b => { fx[k] = b; }).catch(() => { }); }
+  function stop(fade = .06) { // fade：幾秒淡掉
+    if (!cur) return; const c = cur, t = ctx.currentTime; cur = null; try { c.g.gain.cancelScheduledValues(t); c.g.gain.setValueAtTime(c.g.gain.value, t); c.g.gain.setTargetAtTime(0, t, fade / 3); c.s.stop(t + fade * 2 + .03); } catch (e) { } }
   // 耳朵現在聽到哪裡（扣掉輸出延遲，藍牙耳機也對得上）
   function pos() { return cur ? cur.from + Math.max(0, ctx.currentTime - cur.t - (ctx.outputLatency || ctx.baseLatency || 0)) : -1; }
-  return { init, hit, play, stop, pos, get ready() { return !!song; }, get loaded() { return left === 0; }, get progress() { return Math.min(1, (got[0] + got[1]) / (size[0] + size[1])); }, get failed() { return failed; }, get playing() { return !!cur; }, get song() { return song; }, mute(m) { muted = m; if (master) master.gain.setTargetAtTime(m ? 0 : vol, ctx.currentTime, .015); }, get muted() { return muted; }, get now() { return ctx ? ctx.currentTime : 0; }, get live() { return !!ctx && ctx.state === 'running'; } };
+  return { init, hit, play, stop, sfx, pos, get ready() { return !!song; }, get loaded() { return left === 0; }, get progress() { return Math.min(1, (got[0] + got[1]) / (size[0] + size[1])); }, get failed() { return failed; }, get playing() { return !!cur; }, get full() { return !!cur && cur.full; }, get song() { return song; }, mute(m) { muted = m; if (master) master.gain.setTargetAtTime(m ? 0 : vol, ctx.currentTime, .015); }, get muted() { return muted; }, get now() { return ctx ? ctx.currentTime : 0; }, get live() { return !!ctx && ctx.state === 'running'; } };
 })();
