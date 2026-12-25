@@ -46,19 +46,31 @@ const Rhythm = (() => {
       lazy.last = t - due < .05 ? due : t; lazy.queued = false; lazy.i++; return Object.assign({ wait: Math.max(0, due - t), end }, h);
     }
   };
-  // 照原曲的順序一下一下打，COMBO 就一直加；按錯鍵、節奏跑掉、停太久就斷。從第 1 句第 1 下打到最後都沒斷過才是 Pure Memory
+  // 照譜打的判定。每一下跟「照你目前的拍子這一下該在哪」比：±50 毫秒內是 PURE，±100 毫秒內是 FAR，再外面或漏掉是 LOST（COMBO 斷掉）。
+  // 沒有伴奏可以對，所以拍子從第 1 下開始跟著你走：每一下只修正一半的誤差，快慢最多容許差 8%
+  const PURE = .05, FAR = .1, EPS = 1e-6;
+  const track = (i, t, n, clean) => ({ i, a: t, s: 1, n, clean, far: 0, lost: 0, got: n }); // i：下一下是第幾個，a：上一下（修正過）的時間，s：快慢
+  function judge(k, kind, t) { // 回傳這一下是 'pure'、'far'、'lost'，或 '' 表示多按的
+    k.off = null; const at = j => k.a + k.s * (SEQ[j].t - SEQ[k.i - 1].t), h = SEQ[k.i]; if (!h) return '';
+    let j = k.i, e = t - at(j); if (h.kind !== kind || Math.abs(e) > FAR + EPS) for (let q = k.i + 1; q < Math.min(SEQ.length, k.i + 4); q++) if (SEQ[q].kind === kind && Math.abs(t - at(q)) <= FAR + EPS) { j = q; e = t - at(q); break; } // 漏了前面的，對到後面那一下
+    if (SEQ[j].kind === kind && Math.abs(e) <= FAR + EPS) {
+      if (j > k.i) { k.lost += j - k.i; k.n = 0; k.clean = false; } const g = at(j) - k.a, x = at(j) + e * .5; k.s = Math.min(1.08, Math.max(.92, k.s + .12 * Math.max(-.1, Math.min(.1, e / Math.max(.2, g))))); k.a = x; k.i = j + 1; k.n++; k.got++;
+      if (Math.abs(e) <= PURE + EPS) return 'pure'; k.far++; k.off = { late: e > 0, kind, phrase: SEQ[j].phrase, n: SEQ[j].n }; return 'far';
+    }
+    k.lost++; k.n = 0; k.clean = false; if (h.kind === kind && e < -Math.max(FAR, (at(k.i) - k.a) * .5)) return ''; // 早太多：多按了一下，等真的那一下
+    k.a = t; k.i++; k.s = 1; return 'lost';
+  }
   const combo = {
-    IDLE: 4, n: 0, i: 0, t: -9, clean: false, known: false, // known：已經看得出打到哪了
-    reset() { combo.n = combo.i = 0; combo.t = -9; combo.clean = combo.known = false; },
-    // r 是 press() 認出來的結果。回傳現在的 COMBO（還看不出是照著打之前是 0）、有沒有打完、有沒有全程沒斷
+    IDLE: 4, k: null, c: null, t: -9, get n() { return combo.k ? combo.k.n : 0; }, // k：已經認得的進度；c：可能正從第 1 句開始
+    reset() { combo.k = combo.c = null; combo.t = -9; },
+    // r 是 press() 認出來的結果。回傳現在的 COMBO（還看不出是照著打之前是 0）、有沒有打完、成績
     press(kind, t, r) {
-      const gap = t - combo.t, h = SEQ[combo.i], b = SEQ[combo.i - 1]; combo.t = t; const on = combo.n > 0 || combo.known; let ok = on && h && h.kind === kind;
-      if (ok) { const g = h.t - b.t, same = b.kind === kind && b.phrase === h.phrase; ok = same ? Math.abs(gap - g) < Math.max(.09, g * .42) : gap > g * .4 && gap < combo.IDLE; } // 同半句裡照節奏；換手、換句可以等一下
-      if (ok) { combo.i++; if (++combo.n > 2) combo.known = true; }
-      else if (combo.known && combo.n && h && gap < combo.IDLE) { combo.i++; combo.n = 0; combo.clean = false; } // 這一下斷掉，從下一下重新算
-      else if (r.sure && r.phrase + r.n > 0) { combo.i = SEQ.findIndex(s => s.phrase === r.phrase && s.kind === kind && s.n === r.n) + 1; combo.n = r.n + 1; combo.clean = kind === 'x' && r.phrase === 0; combo.known = true; } // 斷了之後從認得出來的那一句接著算
-      else { combo.n = combo.i = kind === 'x' ? 1 : 0; combo.clean = kind === 'x'; combo.known = false; }
-      return { n: combo.known ? combo.n : 0, end: combo.known && combo.i > 2 && combo.i === SEQ.length, pure: combo.clean && combo.i === SEQ.length };
+      if (t - combo.t > combo.IDLE) combo.k = combo.c = null; combo.t = t; if (combo.k) judge(combo.k, kind, t);
+      if (combo.c) { judge(combo.c, kind, t); if (!combo.c.clean) combo.c = null; } if (!combo.c && kind === 'x' && r.n === 0) combo.c = track(1, t, 1, true);
+      const k = combo.k, c = combo.c; if (c && c.n > 2 && (!k || (k.n < c.n && r.sure && r.phrase === 0))) { combo.k = c; combo.c = null; } // 從第 1 句（重新）開始打
+      else if ((!k || !k.n) && r.sure && r.phrase + r.n > 0 && !(c && r.phrase === 0)) combo.k = track(SEQ.findIndex(s => s.phrase === r.phrase && s.kind === kind && s.n === r.n) + 1, t, r.n + 1, false); // 從認得出來的那一句接著算
+      const q = combo.k, end = !!q && q.i === SEQ.length && q.got >= 16; // 只剩最後幾下才被認出來的不算打完
+      return { n: q ? q.n : 0, off: q ? q.off : null, end, grade: end && q.clean ? (q.far ? 'full' : 'pure') : '' };
     }
   };
   return { match, press, rush, lazy, combo, SEQ, phrases: P, reset() { combo.reset(); H = []; xs = []; os = 0; sure = false; prev = null; last = -1; } };

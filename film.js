@@ -23,14 +23,16 @@ const Film = (() => {
   }
   // 加速到爆炸：量原片音晶佔畫面的大小換算出來的距離
   const D = [[42.5, 15.4], [45.5, 13], [47.1, 11.2], [48.1, 8.8], [48.6, 7.0], [49.0, 5.6], [49.3, 4.2], [49.75, 2.8], [50.1, 1.9], [50.35, 1.5], [50.65, 1.15]];
+  // 量到的點之間用平滑的曲線接（不超過量到的值），速度才不會一段一段突然變
+  const LD = D.map(d => Math.log(d[1])), DS = D.slice(1).map((d, i) => (LD[i + 1] - LD[i]) / (d[0] - D[i][0])), DM = D.map((d, i) => i === 0 ? DS[0] : i === D.length - 1 ? DS[i - 1] : DS[i - 1] * DS[i] <= 0 ? 0 : 2 / (1 / DS[i - 1] + 1 / DS[i]));
   const R0 = SONG.run[0][0], BOOM = SONG.boom, END = SONG.done;
   const spin = t => { const T = BOOM - R0, p = Math.max(0, t - R0) / T; return -(.45 * p * T + 4.4 * T * p * p * p / 3); };
   const turn = t => { const T = BOOM - R0, p = Math.max(0, t - R0) / T; return (.5 * p * p + 8 * p * p * p / 3) * T; }; // 音晶自己也越轉越快，方向跟鏡頭相反，看起來才會疊加
   function run(t) {
     let i = 0; while (i < D.length - 2 && t > D[i + 1][0]) i++; const k = Math.min(1, Math.max(0, (t - D[i][0]) / (D[i + 1][0] - D[i][0])));
-    const p = sm(48.4, BOOM, t); return { rot: turn(t), yaw: spin(t), pitch: mix(.34, .02, sm(42.5, 46.5, t)) - .10 * sm(47, 49, t), dist: Math.exp(mix(Math.log(D[i][1]), Math.log(D[i + 1][1]), k)), x: 0, y: 0, roll: .05 * Math.sin(t * 1.3), f: 1 + 3 * sm(BOOM - .55, BOOM - .15, t), arcs: .4 * (1 - sm(44, 47.5, t)), warm: 4 * p, disc: t > BOOM - .10 ? 1 : 0, hot: t > BOOM - .10 ? 0 : sm(48.8, BOOM, t) };
+    const p = sm(48.4, BOOM, t); return { rot: turn(t), yaw: spin(t), pitch: mix(.34, .02, sm(42.5, 46.5, t)) - .10 * sm(47, 49, t), dist: Math.exp((h => (2 * k * k * k - 3 * k * k + 1) * LD[i] + (k * k * k - 2 * k * k + k) * h * DM[i] + (3 * k * k - 2 * k * k * k) * LD[i + 1] + (k * k * k - k * k) * h * DM[i + 1])(D[i + 1][0] - D[i][0])), x: 0, y: 0, roll: .05 * Math.sin(t * 1.3), f: 1 + 3 * sm(BOOM - .55, BOOM - .15, t), arcs: .4 * (1 - sm(44, 47.5, t)), warm: 4 * p, disc: t > BOOM - .10 ? 1 : 0, hot: t > BOOM - .10 ? 0 : sm(48.8, BOOM, t) };
   }
-  // 炸開之後：慢慢繞，最後往光裡推
-  function boom(t) { const e = t - BOOM, n = sm(1.2, END - BOOM, e); return { yaw: .9 + e * .16, pitch: .10 - .05 * e, dist: mix(9.4 + .9 * (1 - Math.exp(-e * 5)), 4.6, n * n), x: -.10, y: -.02, roll: .03 * e, f: 1, e }; }
+  // 炸開之後：先被震開，再慢 → 快 → 慢往光裡推，繞的角度跟著同一條曲線
+  function boom(t) { const e = t - BOOM, u = Math.min(1, Math.max(0, (e - .22) / (END - BOOM - .24))), n = u * u * u * (u * (6 * u - 15) + 10); return { yaw: .9 + e * .07 + .26 * n, pitch: .10 - .05 * e, dist: Math.exp(mix(Math.log(9.4 + .9 * (1 - Math.exp(-e * 5))), Math.log(4.2), n)), x: -.10, y: -.02, roll: .015 * e + .05 * n, f: 1, e }; }
   return { grow, LEAD, run, boom, R0, BOOM, END, G0, G1, SHOTS };
 })();

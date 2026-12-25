@@ -173,7 +173,8 @@ in vec3 vO;in vec3 vW;out vec4 o;void main(){edgeD(vO);o=vec4(0);}`;
 GLSL.heroFS = GLSL.common + `precision highp sampler3D;
 ` + GLSL.shardFn + GLSL.cutFn + GLSL.cutTest + `
 in vec3 vO;in vec3 vW;out vec4 o;
-uniform mat4 uVP,uM,uMi;uniform vec3 uCam,uFwd,uL1,uL2,uLo,uHi;uniform float uT,uGlow,uSwell,uDense,uYoung,uBr,uFr,uWarm,uClear,uMot,uPale,uTop;
+uniform mat4 uVP,uM,uMi;uniform vec3 uCam,uFwd,uL1,uL2,uLo,uHi;uniform float uT,uGlow,uSwell,uDense,uYoung,uBr,uFr,uWarm,uClear,uMot,uPale,uTop;uniform vec2 uVr;
+vec3 vl(vec3 p){return vec3(p.x*uVr.x-p.z*uVr.y,p.y,p.x*uVr.y+p.z*uVr.x);} // 轉回體積自己的座標
 uniform samplerCube uEnv;uniform sampler2D uBack;uniform sampler3D uVA,uVB,uNz;uniform int uSteps,uVSteps;
 const vec3 YF[4]=vec3[4](vec3(4.6,2.2,0),vec3(11.,4.6,7.),vec3(19.,7.5,3.),vec3(43.,17.,0));const vec4 YA=vec4(.34,.29,.21,.16);
 uniform float uWr;float wr(vec3 p){vec4 n=textureLod(uNz,p,0.);return 1.-abs(n.r*.7+n.g*.3-.5)*4.2;}
@@ -193,8 +194,8 @@ void main(){
  float smudge=smoothstep(.40,.62,nz.r*.55+nz2.r*.45);
  // 往裡面走：每一步看這裡有多濃、兩盞燈穿到這裡剩多少
  float gr=h12(gl_FragCoord.xy+fract(uT)*vec2(311.,173.));
- vec3 T=refract(V,N,1./1.32);float L=2.3,dt=L/float(uVSteps);vec3 acc=vec3(0),thr=vec3(1);vec3 p=vW;float path=0.;
- for(int i=0;i<uVSteps;i++){vec3 q=vW+T*dt*(float(i)+.25+.65*gr);vec3 u=(q-uLo)/(uHi-uLo);if(any(greaterThan(abs(u-.5),vec3(.5))))break;
+ vec3 T=refract(V,N,1./1.32);float L=2.3,dt=L/float(uVSteps);vec3 acc=vec3(0),thr=vec3(1);vec3 p=vW,Lw=vl(vW),Lt=vl(T);float path=0.;
+ for(int i=0;i<uVSteps;i++){float ds=dt*(float(i)+.25+.65*gr);vec3 q=vW+T*ds;vec3 u=(Lw+Lt*ds-uLo)/(uHi-uLo);if(any(greaterThan(abs(u-.5),vec3(.5))))break;
   vec4 a=textureLod(uVA,u,0.);if(a.r>.02){vec3 l=textureLod(uVB,u,0.).rgb;float n=textureLod(uNz,q*mix(vec3(.62),vec3(.55,.24,.55),uYoung)+.11,0.).r;float dn=uDense*mix(1.,1.35,uYoung)*(.05+2.1*smoothstep(.42,.64,n))*a.r;
    vec3 e=exp(-dn*dt*mix(vec3(1.12,1.22,.78),vec3(1.5,1.8,.62),uYoung));
    vec3 S=(vec3(.52,.63,1.04)*l.r*l.r*.46+vec3(.95,.58,.66)*l.g*l.g*.13+vec3(.15,.14,.50)*l.b*.20)*mix(vec3(1),vec3(.17,.12,.50),uYoung)+vec3(1.,.47,.42)*pow(1.-l.b,1.5)*smoothstep(.44,.60,textureLod(uNz,q*.42+.41,0.).r)*.5*(1.-uYoung)+vec3(.92,.90,1.25)*a.g*(.10+2.9*smoothstep(.44,.66,n))*a.g*1.7;
@@ -208,7 +209,7 @@ void main(){
   vec4 h2=textureLod(uSh2,shUV(normalize(q),uLayer),0.);fold=smoothstep(.05,.8,h2.r+h2.g*.35);deep=smoothstep(.1,1.1,t*length(d));}
  vec4 c4=uVP*vec4((p+T*1.2)*uSwell,1);vec2 sc=clamp(c4.xy/c4.w*.5+.5,.01,.99);
  vec3 back=textureLod(uBack,sc,2.2).rgb*1.1+vec3(.012,.007,.045);
- vec3 vb=(vW-uLo)/(uHi-uLo);vec3 ls=textureLod(uVB,clamp(vb+N*.035,0.,1.),0.).rgb;
+ vec3 vb=(Lw-uLo)/(uHi-uLo);vec3 ls=textureLod(uVB,clamp(vb+vl(N)*.035,0.,1.),0.).rgb;
  float w1=max(0.,dot(N,uL1)*.55+.45),w2=max(0.,dot(N,uL2)*.6+.4);
  vec3 c=acc+thr*(back+inner*mix(uClear,.05,uYoung)*vec3(.70,.72,1.));
  c+=vec3(.60,.58,1.12)*w1*w1*ls.r*.018*(1.-.6*uYoung)+vec3(.80,.62,.90)*w2*w2*ls.g*.02;

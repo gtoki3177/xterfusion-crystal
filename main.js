@@ -46,7 +46,7 @@
   const hit = (k, e) => {
     const now = when(e), r = Rhythm.press(k, now); Drums.hit(k, r.cut); if (!end || !end.boomed) show(k); else flash($(k)); wake(); if (end) return;
     if (r.sure) { line(r.phrase); mark(k, r.n); } $('beat').classList.toggle('show', r.sure); if (r.sure) $('nth').textContent = '第 ' + (r.phrase + 1) + ' 句'; clearTimeout(hit.t); hit.t = setTimeout(() => $('beat').classList.remove('show'), r.end ? 500 : 2600);
-    const c = st.g > .97 ? Rhythm.combo.press(k, now, r) : { n: 0 }; Arc.combo(c.n); const go = Rhythm.rush(k, now) || (c.end ? .3 : 0); if (c.pure) Arc.pure(); if (go && st.g >= .999) finale(go, k === 'o' && go === .3); // 彈完最後那幾句的話，從原曲最後一個 O 接
+    const c = st.g > .97 ? Rhythm.combo.press(k, now, r) : { n: 0 }; Arc.combo(c.n); if (c.off) Arc.far(c.off.late, r.sure && shown === c.off.phrase && cells[c.off.kind][c.off.n]); const go = Rhythm.rush(k, now) || (c.end ? .3 : 0); if (go && st.g >= .999) finale(go, k === 'o' && go === .3, c.grade); // 彈完最後那幾句的話，從原曲最後一個 O 接
   };
   // 鏡像：按鈕和 D F、J K 一起左右對調，下次開還記得
   let mirror = false;
@@ -85,22 +85,24 @@
   const swap = (b, on) => { b.querySelector('[data-a]').toggleAttribute('hidden', on); b.querySelector('[data-b]').toggleAttribute('hidden', !on); };
 
   // ---- 最後：接原曲一路加速，鏡頭越轉越快越近，炸開，再重新長 ----
+  let pace = 0, back = 0; // pace：最近一格花多久；back：爆炸段之前的解析度
   let end = null, mvAt = 0, leaving = false;
-  const again = () => { if (performance.now() - mvAt < 1500) return; leave(); }; // 前 1.5 秒不收，免得還在狂按的手直接跳掉
-  function replay() { Mv.hide(); film = !calm; Object.assign(want, base()); Object.assign(cam, want); st.idle = 0; last = performance.now(); regrow(Film.LEAD); }
+  const again = () => { if (performance.now() - mvAt < Arc.TIME) return; leave(); }; // 成績還在播的時候不收，免得還在狂按的手直接跳掉
+  function replay() { Mv.hide(); if (back) { R.scale = back; back = 0; } film = !calm; Object.assign(want, base()); Object.assign(cam, want); st.idle = 0; last = performance.now(); regrow(Film.LEAD); }
   async function leave() { // 門關起來、聲音淡掉，再打開的時候重新長
-    if (leaving) return; leaving = true; Mv.go(); Drums.stop(.4); await Arc.shut(); replay(); leaving = false; Arc.open();
+    if (leaving) return; leaving = true; Mv.add('go'); Drums.stop(.4); await Arc.shut(); replay(); leaving = false; Arc.open();
   }
   $('again').addEventListener('click', again);
-  function finale(gap, tail) { // 按得越快，從加速段越後面接進去；從某一下 X 的位置開始，剛好疊在使用者按的這一下
+  function finale(gap, tail, grade) { // 按得越快，從加速段越後面接進去；從某一下 X 的位置開始，剛好疊在使用者按的這一下
     const X = SONG.run.filter(r => r[1] === 'x').map(r => r[0]); let i = 0; while (i < 16 && X[i + 1] - X[i] > gap + .004) i++; const at = tail ? SONG.phrases[13].o[1] : X[i], song = Drums.play(at, SONG.done);
-    end = { p: at, was: at + .02, clock: at, song, yaw: cam.yaw - Film.run(at).yaw, from: Object.assign({}, cam), w: 0, boomed: false }; Rhythm.combo.reset(); setTimeout(() => Arc.combo(0), 900); $('beat').classList.remove('show');
+    if (pace > .0105) { const s = Math.max(1 / R.top, R.scale * .72); if (s < R.scale) { back = R.scale; R.scale = s; } } // 爆炸這段最重：顯示卡沒有餘裕的話一開始就先降，途中不再換
+    end = { p: at, was: at + .02, clock: at, song, yaw: cam.yaw - Film.run(at).yaw, from: Object.assign({}, cam), w: 0, boomed: false, grade: grade || 'normal' }; Arc.ready(end.grade); if (Drums.full) Mv.prime(); Rhythm.combo.reset(); setTimeout(() => Arc.combo(0), 900); $('beat').classList.remove('show');
   }
   function runEnd(dt) {
     if (!end) return; end.clock += dt; const p = end.song && Drums.playing ? Drums.pos() : end.clock; end.p = Math.max(end.p, p); if (end.song && Math.abs(end.clock - end.p) > .25) end.clock = end.p;
     if (!end.boomed) { for (const [t, k] of SONG.run) if (t > end.was && t <= end.p) k === 'x' ? R.hitX() : R.hitO(); if (end.p >= SONG.boom) end.boomed = true; }
     if (Drums.full) Mv.sync(end.p);
-    end.was = end.p; if (Mv.cut(end.p)) { end = null; Object.assign(want, base()); Object.assign(cam, want); st.idle = 0; white = 1; st.g = 0; if (Drums.full && Mv.show()) { white = 0; mvAt = performance.now(); setTimeout(() => { if (Mv.on) Mv.ask(); }, 1500); } else { Mv.hide(); replay(); } }
+    end.was = end.p; if (Mv.cut(end.p)) { Arc.result(end.grade); end = null; Object.assign(want, base()); Object.assign(cam, want); st.idle = 0; white = 1; st.g = 0; if (Drums.full && Mv.show()) { white = 0; const id = mvAt = performance.now(), then = (ms, f) => setTimeout(() => { if (Mv.on && mvAt === id && !leaving) f(); }, Arc.TIME + ms); then(100, () => Mv.add('ask')); then(1500, () => Mv.add('how')); then(2500, () => { Mv.add('haze'); Drums.muffle(3.5); }); } else { Mv.hide(); replay(); } }
   }
 
   // ---- 生長 ----
@@ -169,12 +171,12 @@
     if (st.spin && !pts.size && st.idle > 1.6) want.yaw += .11 * dt * Math.min(1, (st.idle - 1.6) / 1.5);
     const e = 1 - Math.exp(-dt * 11); cam.yaw += (want.yaw - cam.yaw) * e; cam.pitch += (want.pitch - cam.pitch) * e; cam.dist += (want.dist - cam.dist) * e;
     shift += ((st.bare ? 0 : clamp(document.querySelector('footer').offsetHeight / innerHeight * .62, 0, .34)) - shift) * (1 - Math.exp(-dt * 6));
-    R.frame(Object.assign({ t: T, dt, g: st.g, pg: st.pg, shift: end ? shift * .4 : shift, calm, lite: st.lite }, view(dt)));
+    R.frame(Object.assign({ t: T, dt, g: st.g, pg: st.pg, shift: end ? shift * .4 : shift, calm, lite: st.lite || !!(end && back) }, view(dt)));
     if (meter) { mN++; mT += raw; if (mT > .5) { const f = R.info(); $('fps').textContent = Math.round(mN / mT) + ' fps，' + f.W + '×' + f.H; mN = mT = 0; } }
     // 跟不上就降解析度，跟得上再慢慢加回去
-    if (T > 1 && raw > 0 && raw < .6) {
+    if (end && end.p > SONG.boom - 1.5) { acc = 0; rec = []; } else if (T > 1 && raw > 0 && raw < .6) {
       acc += raw; rec.push(raw); if (rec.length >= 45 || acc > .6 && rec.length > 4) {
-        const a = rec.sort((x, y) => x - y)[rec.length >> 1], nat = 1 / R.top; acc = 0; rec = []; // 取中間值，偶爾卡一下不算
+        const a = rec.sort((x, y) => x - y)[rec.length >> 1], nat = 1 / R.top; acc = 0; rec = []; pace = a; // 取中間值，偶爾卡一下不算
         if (a > (R.scale > nat + .001 ? .029 : .0215)) { // 先降到螢幕的解析度，再簡化算法，還是跑不動才降到比螢幕低
           const lo = st.lite ? nat * .6 : nat; if (R.scale > lo + .001) { floor = R.scale; R.scale = Math.max(lo, R.scale * clamp(Math.sqrt((R.scale > nat + .001 ? .023 : .0165) / a), .4, .92)); } else st.lite = true;
         } else if (a < .0125 && R.scale < 1) { const n = Math.min(1, R.scale * 1.08); if (!floor || n < floor * .97) R.scale = n; }
