@@ -4,15 +4,18 @@ uniform sampler2D uPro;uniform vec4 uBox;uniform float uAmp,uGk,uTwo;float uPh;c
 float frontZ(float x){return ZF-.42*pow(abs(x+.02),2.2);}
 vec3 h33(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yxz+33.33);return fract((p.xxy+p.yxx)*p.zyx);}
 // 有稜有角的破面：每一格是一個斜的三角錐坑，全部由平面組成，平面和平面交在一起就是銳利的稜
+vec2 gD;float gH; // 最靠近的那一片：離中心多遠、它的亂數
 float scoop(vec2 p,float s,float k,out float cr){vec2 i=floor(p),f=fract(p);float a=9.,b=9.;
  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 g=vec2(x,y);vec3 h=h33(vec3(i+g,s));float w=.5+.5*sin(uPh*(1.2+h.y*1.6)+h.z*6.283);
-  vec2 d=g+vec2(h.x,h.y)*.86+.07-f;d+=.10*vec2(sin(uPh+h.z*9.),cos(uPh*.8+h.x*9.));float an=h.z*6.283+h.x*3.;vec2 u=vec2(cos(an),sin(an)),n2=vec2(-u.y,u.x);float x1=dot(d,u),y1=dot(d,n2)*.866,v=max(x1,max(-.5*x1+y1,-.5*x1-y1))*k+dot(d,h.zx-.5)*.9+w*.55;if(v<a){b=a;a=v;}else b=min(b,v);}
+  vec2 d=g+vec2(h.x,h.y)*.86+.07-f;d+=.10*vec2(sin(uPh+h.z*9.),cos(uPh*.8+h.x*9.));float an=h.z*6.283+h.x*3.;vec2 u=vec2(cos(an),sin(an)),n2=vec2(-u.y,u.x);float x1=dot(d,u),y1=dot(d,n2)*.866,v=max(x1,max(-.5*x1+y1,-.5*x1-y1))*k+dot(d,h.zx-.5)*.9+w*.55;if(v<a){b=a;a=v;gD=d;gH=h.x;}else b=min(b,v);}
  cr=b-a;return a;}
+// 石頭敲開的紋路：從破裂點往外一圈一圈的貝殼紋（一邊陡一邊緩），越外圈越多放射狀的細裂紋
+float shell(float n,float f,float amp){vec2 q=gD+vec2(cos(gH*40.),sin(gH*40.))*.62;float r=length(q),w=r*f+n*1.6+gH*7.,k=fract(w),rib=min(k*1.35,(1.-k)*3.86)-.5;
+ float an=atan(q.y,q.x)*(9.+floor(gH*6.))+n*2.2+r*2.,hk=abs(fract(an)-.5)*2.-.5;return (rib*(.55+.9*fract(gH*13.+floor(w)*.618))+hk*.55*smoothstep(.35,1.1,r))*amp;}
 float detail(vec2 p,out float cr){vec2 w=p+(vec2(vn3(vec3(p*2.1,uPh*.3)),vn3(vec3(p*2.1+7.,uPh*.3)))-.5)*.13;w+=(vec2(vn3(vec3(p*7.,3.)),vn3(vec3(p*7.+7.,3.)))-.5)*.022;
- float c1,c2,c3;float a=scoop(w*vec2(2.3,2.9),1.,1.1,c1)-.5,b=scoop(w*vec2(5.6,6.6)+3.,2.,1.2,c2)-.5,c=scoop(w*15.+5.,3.,1.2,c3)-.5;
+ float c1,c2,c3,n1=vn3(vec3(p*4.3,5.));float a=scoop(w*vec2(2.3,2.9),1.,1.1,c1)-.5,s1=shell(n1,7.,.0105),b=scoop(w*vec2(5.6,6.6)+3.,2.,1.2,c2)-.5,s2=shell(n1,4.,.0060),c=scoop(w*15.+5.,3.,1.2,c3)-.5;
  cr=min(c1,min(c2*1.3,c3*3.));
- float rip=sin((a+b*.4)*38.+vn3(vec3(p*5.,1.))*6.)*smoothstep(.0,.25,c1);
- return a*.25+b*.125+c*.016+rip*.0008+(vn3(vec3(p*46.,uPh))-.5)*.0022+(vn3(vec3(p*110.,uPh))-.5)*.0010;}
+ return a*.25+b*.125+c*.016+s1+s2+(vn3(vec3(p*46.,uPh))-.5)*.0022+(vn3(vec3(p*110.,uPh))-.5)*.0010;}
 float hgt(vec2 q,out float cr){vec4 a=texture(uPro,vec2((q.x-uBox.x)/(uBox.y-uBox.x)*(127./128.)+.5/128.,.5));float zf=frontZ(q.x),s=clamp((q.y-ZR)/max(zf-ZR,.05),0.,1.);
  float c0,c1;uPh=2.1;vec2 q2=q+vec2(uTwo*3.,0.);float d0=detail(q2,c0);uPh=5.3;float d1=detail(q2+vec2(4.7,2.9),c1);cr=mix(c0,c1,uGk);float d=mix(d0,d1,uGk)+(vn3(vec3(q2*3.1,8.))-.5+.5*(vn3(vec3(q2*7.3,3.))-.5))*.95*(uGk-.5),bowl=mix(4.*s*(1.-s)*.16,0.,uTwo);
  float b=mix(a.r,a.g,mix(smoothstep(0.,1.,s),s,uTwo))-bowl-max(0.,ZR-q.y)*mix(.55,1.3,uTwo);
@@ -33,6 +36,7 @@ vec4 ht(vec2 q){return textureLod(uHt,(q-uBox.xz)/(uBox.yw-uBox.xz),0.);}
 float up(vec3 p){return p.y-ht(p.xz).r;}
 float nz(vec3 p){return textureLod(uNz,p,0.).r;}
 float nf(vec3 p){return textureLod(uNz,p,0.).g;}
+float wr(vec3 p){vec4 n=textureLod(uNz,p,0.);return 1.-abs(n.r*.7+n.g*.3-.5)*4.2;} // 皺褶的稜線，跟長完的音晶同一種
 // 亮的硬邊色塊：石頭裡看到另一邊的切面
 // 亮度對顏色：從原片量出來的（深靛 → 紫 → 淡紫 → 白）
 vec3 ramp(float l){vec3 c=mix(vec3(1.02,.45,2.34),vec3(.86,.40,2.72),smoothstep(.012,.07,l));c=mix(c,vec3(.90,.55,2.27),smoothstep(.09,.20,l));c=mix(c,vec3(.92,.70,1.88),smoothstep(.20,.33,l));c=mix(c,vec3(.92,.80,1.60),smoothstep(.33,.50,l));c=mix(c,vec3(.95,.99,1.11),smoothstep(.50,.90,l));return c*l;}
@@ -54,12 +58,13 @@ void main(){
   for(int i=0;i<uBi*2+2;i++){float m=(p+t)*.5;if(up(ro+rd*m)<0.)t=m;else p=m;}t0=t;P=ro+rd*t;}
  vec4 H=ht(P.xz);vec3 N=cap?normalize(vec3(-H.g,1.,-H.b)):uPl[max(fi,0)].xyz;float edge=cap?0.:H.r-P.y; // 離斷面多遠
  float rim=9.;for(int i=0;i<uNP;i++)if(i!=fi||cap)rim=min(rim,uPl[i].w-dot(uPl[i].xyz,P));if(!cap)rim=min(rim,edge);
- vec3 bp=P*vec3(1.,.45,1.);if(!cap)N=normalize(N+(vec3(vn3(bp*5.),vn3(bp*5.+9.),vn3(bp*5.+21.))-.5)*.16+(vec3(vn3(P*31.),vn3(P*31.+9.),vn3(P*31.+21.))-.5)*.012);
+ vec3 bp=P*vec3(1.,.45,1.);float fold=0.;if(!cap){vec3 w=P+(textureLod(uNz,P*.31+.17,0.).rgr-.5)*.55,k=mix(vec3(.62,.30,.62),vec3(.50,.22,.50),uTwo);float e=.03,a=wr(w*k);N=normalize(N-(vec3(wr((w+vec3(e,0,0))*k),wr((w+vec3(0,e,0))*k),wr((w+vec3(0,0,e))*k))-a)/e*mix(.10,.075,uTwo));fold=smoothstep(.55,1.,a);}
+ if(!cap)N=normalize(N+(vec3(vn3(bp*5.),vn3(bp*5.+9.),vn3(bp*5.+21.))-.5)*.16+(vec3(vn3(P*31.),vn3(P*31.+9.),vn3(P*31.+21.))-.5)*.012);
  if(dot(N,rd)>-.03)N=normalize(N-rd*(dot(N,rd)+.06));float ci=clamp(-dot(N,rd),0.,1.),F=.045+.955*pow(1.-ci,5.);
  // ---- 裡面 ----
  vec3 T=refract(rd,N,1./1.36);float te=99.;int ei=0;for(int i=0;i<uNP;i++){float a=dot(uPl[i].xyz,T);if(a>1e-5){float t=(uPl[i].w-dot(uPl[i].xyz,P))/a;if(t<te){te=t;ei=i;}}}te=min(te,1.9);
  vec3 K=uKey.xyz,acc=vec3(0),thr=vec3(1);float dt=te/float(uN2),tx=te;bool out2=false;vec3 q=P;
- vec3 ap=vec3(K.x+.10,K.y+.42,K.z-.05); // 白絲從這一點往下散開
+ vec3 ap=vec3(.12,mix(2.1,4.2,uTwo),.0); // 白絲從這一點往下散開
  for(int i=0;i<uN2;i++){float t=dt*(float(i)+.15+.8*gr);q=P+T*t;float u=up(q);if(cap&&u>.004&&t>.05){out2=true;tx=t;break;}
   vec3 r=q-ap;float rl=max(length(r),.05);vec3 an=r/rl;
   vec3 qw=q+(vec3(nz(q*1.3),nz(q*1.3+.37),nz(q*1.3+.71))-.5)*.30;an+=(qw-q)*.6;float fan=nz(vec3(an.xz*1.45,rl*.62)+.13)*.42+nz(vec3(an.xz*3.3,rl*1.15)+.41)*.30+nf(vec3(an.xz*5.3,rl*1.9)+.77)*.18+nf(vec3(an.xz*11.,rl*3.1)+.27)*.10;
@@ -82,9 +87,11 @@ void main(){
   vec3 e=textureLod(uEnv,tir?R1:o1,2.2).rgb*vec3(.55,.50,.92)*.12;float on=step(.50,fc.x)*smoothstep(.0,.05,fc.y),grain=.72+.56*nf(q*2.9);
   e+=vec3(.80,.80,1.08)*on*grain*(.03+1.5*near)*mix(1.,.35,uTwo);acc+=thr*e*(cap?1.:.30);}
  if(cap)acc*=mix(.34+.85*pow(max(dot(N,normalize(vec3(-.55,.50,.67))),0.),1.5),1.,uTwo*.6); // 斷面照朝向分明暗，亮的地方才看得出一片一片
+ if(!cap){vec3 o1=refract(T,normalize(-N+vec3(.55*sin(P.y*3.+P.x*5.),.35,.4)),1.36);if(dot(o1,o1)<.01)o1=reflect(T,N);vec3 iv=textureLod(uEnv,o1,2.6).rgb;float il=dot(iv,vec3(.3,.5,.2));
+  acc=acc*mix(.62,.85,uTwo)*mix(1.,.55,fold)*(.55+1.1*smoothstep(-.25,.75,dot(N,normalize(vec3(-.55,.6,.6)))))+vec3(.42,.38,.80)*il*.16;} // 皺褶把光折開：一面亮一面暗，稜線是深的
  vec3 c=acc;
  // ---- 表面 ----
- vec3 R=reflect(rd,N);vec3 rf=textureLod(uEnv,R,cap?1.2:3.5).rgb;c=mix(c,rf*vec3(.86,.84,1.1),F*(cap?mix(.75,.25,uTwo):.10))+rf*vec3(.020,.017,.034)*(cap?1.:.4);
+ vec3 R=reflect(rd,N);vec3 rf=textureLod(uEnv,R,cap?1.2:3.5).rgb;c=mix(c,rf*vec3(.86,.84,1.1),F*(cap?mix(.75,.25,uTwo):.45))+rf*vec3(.020,.017,.034)*(cap?1.:1.6);
  vec3 L=normalize(K+vec3(0,.10,0)-P);if(cap){float cr=H.a;c+=vec3(.90,.88,1.12)*smoothstep(.055,.0,cr)*(.05+.95*pow(nf(P*2.3+.2),3.)*3.)*mix(.55,.20,uTwo)*(.25+exp(-dot(P-K,P-K)*2.)*uKey.w);
   vec3 hv=normalize(normalize(vec3(-.55,.75,-.45))-rd);c+=vec3(1.,.97,1.1)*pow(max(dot(N,hv),0.),90.)*mix(5.5,.35,uTwo);hv=normalize(normalize(vec3(.75,.55,-.35))-rd);c+=vec3(.8,.78,1.1)*pow(max(dot(N,hv),0.),120.)*mix(4.,.5,uTwo);}
  // 邊緣和斷面上一顆一顆的亮點
@@ -96,10 +103,11 @@ void main(){
   c+=vec3(.85,.84,1.15)*exp(-abs(re)*130.)*smoothstep(.50,.70,nf(P*2.9+.6))*mix(cap?1.5:.5,.25,uTwo);}
  {float l=dot(c,vec3(.3,.5,.2)),pk=max(0.,c.r-c.g*1.55)*.8;l=.86*pow(l,1.42)*(l>1.?pow(l,-.42):1.);{float w=cap?(1.-uTwo)*.8*exp(-max(rim,0.)*9.):1.,tx2=smoothstep(.34,.66,nz(P*1.1+.4)*.45+nf(P*vec3(4.,1.6,4.))*.33+nf(P*vec3(11.,4.,11.)+.3)*.22);l=l*mix(1.,mix(1.05,1.05,uTwo),w)+(.010+(cap?.115:.018)*tx2*tx2)*w*mix(1.,.62,uTwo);}l=l<.40?l:.40+(l-.40)/(1.+(l-.40)*1.15);c=ramp(l)+vec3(.9,.12,.25)*pk;} c*=1.+(gr-.5)*.07;
  // 斷面上像太陽照在水面的反光：反射方向落在幾塊很亮的光源裡就整片過曝，光源的邊是硬的；加在壓亮度之後才會刺眼，也才進得了泛光
- if(cap){float nk=exp(-dot(P-K,P-K)*5.);c*=mix(mix(vec3(.50,.44,.72),vec3(.66,.64,.80),nk),vec3(.85),uTwo);c*=mix(.45,1.45,smoothstep(.15,.95,dot(N,normalize(vec3(-.62,.55,.56)))));
+ if(cap){float nk=exp(-dot(P-K,P-K)*5.);c*=mix(mix(vec3(.50,.44,.72),vec3(.46,.43,.62),nk),vec3(.85),uTwo);c*=mix(.32,1.3,smoothstep(.10,.95,dot(N,normalize(vec3(-.62,.55,.56)))));
   vec3 Ng=normalize(N+(vec3(nf(P*1.5),nf(P*1.5+.37),nf(P*1.5+.71))-.5)*mix(.42,.6,uTwo));vec3 Rg=reflect(rd,Ng);float w1=nz(Rg*.42+.31),w2=nf(Rg*.55+.17);
   float s1=smoothstep(.65,.70,w1),s2=smoothstep(.75,.80,w2),rm=exp(-abs(rim)*26.)*smoothstep(.44,.60,nf(P*1.9+.6));
   c+=vec3(1.,.98,1.10)*mix(4.*s1*(.35+nk)+7.*s2*(.5+.8*rm),1.2*s1*rm+5.*s2*(.25+rm),uTwo);}
+ else{vec3 hv=normalize(normalize(vec3(-.65,.55,.55))-rd);c+=vec3(1.,.97,1.12)*(pow(max(dot(N,hv),0.),160.)*1.6+pow(max(dot(N,hv),0.),22.)*.07);}
  vec3 W=P*uSc+uOff;vec4 cp=uVP*vec4(W,1);gl_FragDepth=cp.z/cp.w*.5+.5;o=vec4(max(c,vec3(0)),dot(W-uCam,uFwd));}`;
 // 生長第 3 鏡：半秒的失焦大特寫，直接照畫面上的位置畫。座標是最後一格的，鏡頭移動和變清楚另外算
 GLSL.macroFS = GLSL.common + `
