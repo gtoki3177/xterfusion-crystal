@@ -98,7 +98,7 @@
   const sl = $('g'), draw = () => { const g = Math.max(0, st.g), p = Math.round(g * 100); sl.value = Math.round(g * 1000); sl.style.setProperty('--p', g * 100 + '%'); $('gv').value = p + '%'; sl.setAttribute('aria-valuetext', p + '%'); };
   let grow = null, join = false; // grow：正在跟著音樂長；join：等音樂載好就接進來
   let skip = 0; // 跳過生長：剩下的用 .7 秒快轉長完
-  const setGrow = r => { if (r) skip = 0; $('grow').title = r ? '暫停（空白鍵：跳過生長）' : '配原曲長一次（空白鍵）'; if (!r) { if (grow) Drums.stop(); grow = null; join = false; } st.growing = r; swap($('grow'), !!r); };
+  const setGrow = r => { if (r) skip = 0; $('grow').title = r ? '暫停' : '生長（空白鍵）'; if (!r) { if (grow) Drums.stop(); grow = null; join = false; } st.growing = r; swap($('grow'), !!r); };
   function regrow(from = .6) { st.g = from; fw = film ? 1 : 0; draw(); setGrow(1 / 16.5); join = true; } // 第一次從 0 長（原片 0:59 到 1:15.5），之後都從 60% 接著長
   let touched = 0; function wake() { touched = touched || performance.now(); Drums.init(); if (st.growing && !grow) join = true; } // 瀏覽器要使用者先動一下才能出聲：第一次碰頁面就從現在長到的地方接上音樂
   sl.addEventListener('input', () => { end = null; setGrow(0); skip = 0; Drums.stop(); st.g = sl.value / 1000; film = false; draw(); });
