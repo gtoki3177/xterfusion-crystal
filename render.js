@@ -1,6 +1,6 @@
 // WebGL2 繪圖：場景 → 景深 → 加亮層 → 泛光 → 調色
 function createRenderer(canvas) {
-  const { rng, V, Q, sm, LAYERS, proto, forms, pose, GROW } = Crystal;
+  const { rng, V, Q, sm, LAYERS, CUTS, outline, proto, forms, pose, GROW } = Crystal;
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
   if (!gl) return null;
   if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) return null;
@@ -15,6 +15,7 @@ function createRenderer(canvas) {
     gl.linkProgram(p); const u = {}; progs[name] = { p, u, get(n) { return n in u ? u[n] : (u[n] = gl.getUniformLocation(p, n)); } }; return p;
   }
   prog('volA', GLSL.fsq, GLSL.volA); prog('volB', GLSL.fsq, GLSL.volB); prog('noise3', GLSL.fsq, GLSL.noise3); prog('bake', GLSL.fsq, GLSL.bake); prog('cell', GLSL.fsq, GLSL.cell); prog('env', GLSL.fsq, GLSL.env); prog('bg', GLSL.fsq, GLSL.bg);
+  prog('stoneH', GLSL.fsq, GLSL.stoneH); prog('stoneN', GLSL.fsq, GLSL.stoneN); prog('stone', GLSL.fsq, GLSL.stoneFS); prog('macro', GLSL.fsq, GLSL.macroFS);
   prog('hero', GLSL.heroVS, GLSL.heroFS); prog('depth', GLSL.heroVS, GLSL.depthFS); prog('frag', GLSL.fragVS, GLSL.fragFS); prog('arc', GLSL.arcVS, GLSL.arcFS);
   prog('line', GLSL.lineVS, GLSL.lineFS); prog('spark', GLSL.sparkVS, GLSL.sparkFS); prog('dot', GLSL.dotVS, GLSL.dotFS);
   prog('gold', GLSL.goldVS, GLSL.goldFS); prog('fly', GLSL.flyVS, GLSL.flyFS); prog('pet', GLSL.petVS, GLSL.petFS);
@@ -32,10 +33,10 @@ function createRenderer(canvas) {
   const target = (w, h, mips) => { const t = gl.createTexture(); gl.bindTexture(T2, t); gl.texStorage2D(T2, mips || 1, gl.RGBA16F, w, h); par(T2, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR, gl.LINEAR); const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, T2, t, 0); return { t, f, w, h }; };
 
   // ---- 烘碎片 ----
-  const SS = Qh.shard, shTex = [gl.RGBA16F, gl.RGBA8].map(fmt => { const t = gl.createTexture(); gl.bindTexture(TA, t); gl.texStorage3D(TA, 1, fmt, SS, SS, LAYERS); par(TA, gl.LINEAR, gl.LINEAR); return t; });
+  const SS = Qh.shard, shTex = [gl.RGBA16F, gl.RGBA8].map(fmt => { const t = gl.createTexture(); gl.bindTexture(TA, t); gl.texStorage3D(TA, 1, fmt, SS, SS, LAYERS + CUTS.length); par(TA, gl.LINEAR, gl.LINEAR); return t; });
   { const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.viewport(0, 0, SS, SS); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); use('bake'); u1('uSize', SS);
-    for (let l = 0; l < LAYERS; l++) { const { P, S } = proto(l); gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, shTex[0], 0, l); gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, shTex[1], 0, l); gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
-      const p = new Float32Array(96), s = new Float32Array(72); P.slice(0, 24).forEach((v, i) => p.set(v, i * 4)); S.slice(0, 18).forEach((v, i) => s.set(v, i * 4)); gl.uniform4fv(cur.get('uP'), p); gl.uniform4fv(cur.get('uS'), s); ui('uNP', Math.min(24, P.length)); ui('uNS', Math.min(18, S.length)); u1('uSeed', l + 1); u1('uWarp', l < 4 ? .42 : .78); fsq(); }
+    for (let l = 0; l < LAYERS + CUTS.length; l++) { const { P, S } = l < LAYERS ? proto(l) : outline(l - LAYERS); gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, shTex[0], 0, l); gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, shTex[1], 0, l); gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+      const p = new Float32Array(96), s = new Float32Array(72); P.slice(0, 24).forEach((v, i) => p.set(v, i * 4)); S.slice(0, 18).forEach((v, i) => s.set(v, i * 4)); gl.uniform4fv(cur.get('uP'), p); gl.uniform4fv(cur.get('uS'), s); ui('uNP', Math.min(24, P.length)); ui('uNS', Math.min(18, S.length)); u1('uSeed', l + 1); u1('uWarp', l < 4 ? .42 : l < LAYERS ? .78 : .10); fsq(); }
     gl.deleteFramebuffer(f); }
   const envTex = gl.createTexture(); { const n = 256; gl.bindTexture(TC, envTex); gl.texStorage2D(TC, 7, gl.RGBA16F, n, n); par(TC, gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR); const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.viewport(0, 0, n, n); use('env');
     for (let i = 0; i < 6; i++) { gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, envTex, 0); ui('uFace', i); fsq(); } gl.bindTexture(TC, envTex); gl.generateMipmap(TC); gl.deleteFramebuffer(f); }
@@ -82,15 +83,19 @@ function createRenderer(canvas) {
   const I1 = ico(1), fragM = mesh(I1.v, 3, I1.i, fr);
   // 生長第 1、2 鏡旁邊的碎片：[畫面 x, y（0–1，左上角起）開頭, 結尾, 遠近（鏡頭距離的倍數）, 寬, 高（佔畫面高）]，位置是從原片量的
   const PROP = [[[.79, .16, .70, .29, 1.75, .045, .12], [.42, .22, .36, .13, 1.8, .025, .05], [.62, .05, .66, .10, 1.9, .03, .05], [.12, .30, .03, .20, .72, .03, .03]],
-    [[.915, .43, .90, .34, 1.12, .085, .10], [.565, .01, .515, .32, 1.05, .032, .062], [.605, .41, .72, .79, 1.1, .018, .040], [.76, .31, .88, .58, 1.2, .024, .026], [.03, .02, .17, .69, .90, .026, .030], [.02, -.04, .012, .30, .80, .085, .105], [.33, -.20, .285, .12, .86, .085, .15], [.70, .53, .80, .78, 1.3, .020, .024], [.02, .62, .11, .98, 1.1, .014, .016], [.64, .88, .70, 1.2, 1.2, .03, .075]]];
-  for (let i = 0; i < 46; i++) { const l = i < 30, x = l ? R() * .24 : .66 + R() * .24, y = l ? .34 + R() * .5 : .72 + R() * .2, z = .006 + R() * .007; PROP[1].push([x, y, x + .02 + R() * .07, y + .34 + R() * .16, .92 + R() * .3, z, z * (1 + R())]); }
-  const propM = mesh(I2.v, 3, I2.i, new Float32Array(PROP[1].length * 12), true), propS = PROP[1].map((_, i) => [Math.floor(R() * LAYERS), R(), R() - .5, R() - .5, R() - .5, (R() - .5) * 1.1]), bokeh = Array.from({ length: 84 }, () => [R() * 1.1 - .05, R() * .95, R(), R()]);
+    [[.915, .43, .90, .34, 1.12, .125, .150], [.565, .01, .515, .32, 1.05, .036, .080], [.605, .41, .72, .79, 1.1, .018, .040], [.76, .31, .88, .58, 1.2, .024, .026], [.03, .02, .17, .69, .90, .036, .042], [.02, -.04, .012, .30, .80, .125, .150], [.33, -.20, .285, .12, .86, .120, .23], [.70, .53, .80, .78, 1.3, .020, .024], [.02, .62, .11, .98, 1.1, .014, .016], [.64, .88, .70, 1.2, 1.2, .03, .075]]];
+  PROP[0] = []; for (const q of []) { const l = 0, x = l ? R() * .24 : .66 + R() * .24, y = l ? .34 + R() * .5 : .72 + R() * .2, z = .006 + R() * .007; PROP[1].push([x, y, x + .02 + R() * .07, y + .34 + R() * .16, .92 + R() * .3, z, z * (1 + R())]); }
+  PROP[3] = [[.20, .29, .11, .16, .8, .05, .085], [.16, .36, -.02, .22, .85, .04, .06], [1.06, .33, .80, .39, .9, .035, .05], [.345, .19, .26, .11, .95, .02, .028], [.355, .405, .28, .365, 1, .018, .028], [.55, .49, .43, .50, 1.05, .02, .026], [.70, .49, .60, .53, 1.05, .018, .03], [.825, .34, .765, .395, .95, .012, .024], [.09, .65, -.01, .60, .8, .04, .045]];
+  PROP[4] = [[.74, .95, 1.3, 1.08, .7, .04, .07], [.76, .22, .75, -.12, .9, .024, .045], [.95, .32, .97, -.02, .85, .03, .045], [.79, .345, .92, .02, .9, .018, .032], [.12, .01, -.05, -.15, .8, .05, .06], [.47, .47, .48, .505, 1, .012, .022], [.88, -.03, 1.02, .12, .8, .03, .05]];
+  PROP[5] = [[.15, .09, .01, .23, .8, .035, .06], [.32, .10, .17, .20, .85, .03, .06], [.42, .76, .39, .75, .95, .02, .04], [.53, .52, .405, .51, .95, .022, .045]];
+  PROP[6] = [[.105, .215, .005, .37, .6, .06, .10], [.31, .04, .235, .10, .7, .05, .06], [.835, .25, .96, .12, .7, .035, .05], [.76, .59, .82, .46, .75, .022, .05], [.78, .785, .855, .65, .8, .035, .045], [.895, .33, .95, .09, .7, .02, .025], [.105, .67, .03, .94, .7, .018, .025]];
+  const propM = mesh(I2.v, 3, I2.i, new Float32Array(420 * 12), true), trkM = mesh(I1.v, 3, I1.i, new Float32Array(1400 * 12), true), propS = Array.from({ length: 420 }, () => [Math.floor(R() * LAYERS), R(), R() - .5, R() - .5, R() - .5, (R() - .5) * 1.1]), bokeh = Array.from({ length: 84 }, () => [R() * 1.1 - .05, R() * .95, R(), R()]);
   // 弧線
   const arcs = []; const addArc = (r, dr, y, dy, th, len, w, hot, o) => arcs.push(Object.assign({ r, dr, y, dy, th, len, w, hot, seed: R(), p: 1, spd: (.035 + R() * .05) * (R() < .3 ? -1 : 1), g0: .36 + R() * .16 }, o));
   for (let i = 0; i < 9; i++) addArc(1.7 + i * .38 + R() * .5, (R() - .4) * .8, .35 + i * .33 + (R() - .5) * .4, .10 + R() * .45, R() * 6.283, 2.6 + R() * 3.4, .013 + R() * .013, .75 + R() * .7);
   for (let i = 0; i < 5; i++) addArc(3.0 + i * .75 + R() * .6, (R() - .5) * .7, -2.5 - i * .30, (R() - .5) * .5, R() * 6.283, 1.8 + R() * 2.6, .014 + R() * .012, .30);
   addArc(4.9, .5, 1.75, .5, 2.2, 4.4, .034, 1.1); addArc(5.6, -.6, 2.6, .5, 4.9, 3.8, .034, .9); addArc(4.0, .3, 2.2, .6, .6, 4.9, .026, 1.2);
-  const [av, ai] = grid(170, u => u, [0, 1, 2, 3, 4, 5, 6].map(k => k / 6 * Math.PI * 2)), arcM = mesh(av, 2, ai, new Float32Array(arcs.length * 12), true);
+  const [av, ai] = grid(170, u => u, [0, 1, 2, 3, 4, 5, 6].map(k => k / 6 * Math.PI * 2)), arcM = mesh(av, 2, ai, new Float32Array(arcs.length * 12), true), curM = mesh(av, 2, ai, new Float32Array(32 * 12), true);
   // 網格線
   const lines = []; const ln = (a, b, w, win) => lines.push([...a, R() * .86, ...b, w, ...win]); const tl = Q.mul(Q.axis([0, 0, 1], -.16), Q.axis([1, 0, 0], .10));
   const seg = (a, b, w, win, cut) => { a = Q.rot(tl, a); b = Q.rot(tl, b); if (R() < cut) return; ln(a, b, w, win); };
@@ -119,6 +124,16 @@ function createRenderer(canvas) {
   const DOT = 460, dotM = mesh(new Float32Array([-1, -1, 1, -1, 1, 1, -1, 1]), 2, new Uint16Array([0, 1, 2, 0, 2, 3]), new Float32Array(DOT * 12), true);
   const dust = Array.from({ length: 130 }, () => [R() * 6.283, .8 + R() * 6.5, (R() - .5) * 7, R()]), ringsD = Array.from({ length: 58 }, () => [R() * 6.283, 2.6 + R() * 5, (R() - .5) * 6.5, R()]), rise = Array.from({ length: 330 }, () => [(R() - .5) * 4.6, R(), (R() - .5) * 4.6, R()]);
   const lumps = []; let lumpI = 0; const LUMP = 170; for (let i = 0; i < LUMP; i++) lumps.push({ t: 9, life: 1 });
+
+  // ---- 第一顆石頭：高度圖每格重畫 ----
+  const STW = coarse ? 768 : 1536, STH = coarse ? 384 : 768, SBOX = [Stone.X0, Stone.X1, -.62, .46], f32 = !!gl.getExtension('EXT_color_buffer_float');
+  const tex2 = (fmt, w, h, flt) => { const t = gl.createTexture(); gl.bindTexture(T2, t); gl.texStorage2D(T2, 1, fmt, w, h); par(T2, flt, flt); return t; }, fbo = t => { const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, T2, t, 0); return f; };
+  const proT = tex2(gl.RGBA16F, Stone.N, 1, gl.LINEAR), stH = tex2(f32 ? gl.RG32F : gl.RGBA16F, STW, STH, gl.NEAREST), stN = tex2(gl.RGBA16F, STW, STH, gl.LINEAR), stHf = fbo(stH), stNf = fbo(stN);
+  function stoneMap(s, t) {
+    gl.bindTexture(T2, proT); gl.texSubImage2D(T2, 0, 0, 0, Stone.N, 1, gl.RGBA, gl.FLOAT, s.data); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.viewport(0, 0, STW, STH);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, stHf); use('stoneH'); bind('uPro', 0, T2, proT); u4('uBox', SBOX); u1('uAmp', 1 - .72 * s.two); u1('uPh', t * .55); u1('uTwo', s.two); fsq();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, stNf); use('stoneN'); bind('uH', 0, T2, stH); u4('uBox', SBOX); fsq();
+  }
 
   // ---- 尺寸 ----
   let W = 0, HH = 0, scale = 1, F = null;
@@ -167,6 +182,11 @@ function createRenderer(canvas) {
   function setForm(i) { S.form = ((i % forms.length) + forms.length) % forms.length; S.oT = 9; S.pack = false; }
 
   // ---- 每一格 ----
+  { // 第 4 鏡左下那一大片暗的碎屑：太暗追不到，照原片的範圍和漂的方向補上
+    const r = rng(313), add = []; for (let i = 0; i < 520; i++) { const u = r() * 1.25 - .02, dn = r(), y = .40 + .42 * u - .06 * u * u + dn * (.42 - .1 * u), n = .5 + dn * .9, x0 = u * 1000, y0 = y * 1000, vx = -95 * n - 20 * r(), vy = -45 * n, z = 6 + 15 * Math.pow(r(), 3); add.push([713, 1027, x0, y0, x0 + vx * .5, y0 + vy * .5 - 4, x0 + vx, y0 + vy, z * (.7 + r() * .7), z, 40, 0]); }
+    if (TRACKS[3]) TRACKS[3] = TRACKS[3].concat(add); }
+  const CO = { 1: 0, 7: 1, 3: 2, 5: 3, 0: 4, 8: 5, 9: 5, 2: 6, 11: 7, 6: 1 }, mix1 = (a, b, k) => a + (b - a) * k; // 哪一塊用哪個輪廓
+  const face = pt => { const m = pt.s.indexOf(Math.min(...pt.s)), e = [0, 0, 0]; e[m] = 1; const a = Q.rot(pt.q, e); return -Math.atan2(a[0], a[2]); }; // 把最薄的那面轉過來對著鏡頭
   function frame(o) { // o: t, dt, g, cam{yaw,pitch,dist}, shift, calm
     resize(); const dt = Math.min(.05, o.dt), t = o.t, g = o.g; now.t = t; const calm = o.calm ? .35 : 1;
     S.oT += dt; S.xT += dt; S.doneT += dt; for (let k = 0; k < 4; k++) { S.xv += (-420 * S.xs - 26 * S.xv) * dt / 4; S.xs += S.xv * dt / 4; } S.kick *= Math.exp(-dt * 5); S.flash *= Math.exp(-dt * 9); S.pulse = (S.pulse || 0) * Math.exp(-dt * 11);
@@ -176,28 +196,41 @@ function createRenderer(canvas) {
     const view = new Float32Array([rt[0], up[0], -fw[0], 0, rt[1], up[1], -fw[1], 0, rt[2], up[2], -fw[2], 0, -V.dot(rt, eye), -V.dot(up, eye), V.dot(fw, eye), 1]);
     const proj = new Float32Array([f / asp, 0, 0, 0, 0, f, 0, 0, -(o.cam.x || 0), -(o.shift || 0) - (o.cam.y || 0), (zf + zn) / (zn - zf), -1, 0, 0, 2 * zf * zn / (zn - zf), 0]);
     const VP = mul(proj, view), IVP = inv(VP), pix = 2 * Math.tan(fov / 2) / HH;
+    // 畫面座標 → 世界座標，照原片的位置擺
+    const spot = (u, v, z) => { const X = (u * 2 - 1 - (o.cam.x || 0)) * z * asp / f, Y = (1 - v * 2 - (o.shift || 0) - (o.cam.y || 0)) * z / f; return [0, 1, 2].map(k => eye[k] + fw[k] * z + rt[k] * X + up[k] * Y); };
+    const fv = E < 0 && (g < .985 || (o.cam.shot === 7 && g < 1)) ? o.fw || 0 : 0, sh = o.cam.shot, gat = fv > .003 && Gather.has(sh), tNow = Film.G0 + g * (Film.G1 - Film.G0), camQ = gat ? Q.basis(rt, up, [-fw[0], -fw[1], -fw[2]]) : null, wh = gat ? Gather.whole(sh, tNow) : null;
     // 音晶這一格的形狀。X 和 O 的脹縮是整顆一起縮放，體積貼圖只有換樣貌或生長時才要重烤
-    S.g = g; if (g < .985) { S.pack = true; S.form = GROW; } const cells = S.pack && g > .41, H0 = cells ? ceTex[0] : shTex[0], H1 = cells ? ceTex[1] : shTex[1], fo = forms[S.form], n = fo.parts.length, ot = S.oT, pop = ot > .6 ? 1 : ot < .034 ? .85 : 1 + .045 * Math.exp(-(ot - .034) * 14) * Math.cos((ot - .034) * 30), swell = pop * (1 + S.xs * .16) * (S.doneT < .5 ? 1 + .04 * Math.exp(-S.doneT * 9) : 1), list = [];
+    S.g = g; if (g < .985) { S.pack = true; S.form = GROW; } const cells = S.pack && g > .41 && !(gat && fv > .5), H0 = cells ? ceTex[0] : shTex[0], H1 = cells ? ceTex[1] : shTex[1], fo = forms[S.form], n = fo.parts.length, ot = S.oT, pop = ot > .6 ? 1 : ot < .034 ? .85 : 1 + .045 * Math.exp(-(ot - .034) * 14) * Math.cos((ot - .034) * 30), swell = pop * (1 + S.xs * .16) * (S.doneT < .5 ? 1 + .04 * Math.exp(-S.doneT * 9) : 1), list = [];
+    const ts = Film.G0 + g * (Film.G1 - Film.G0), stone = E < 0 && ts < Stone.END ? Stone.at(ts, (o.fw || 0) > .5) : null; if (stone) stoneMap(stone, ts);
     const ys = fo.parts.map(q => q.p[1]), y0 = Math.min(...ys), y1 = Math.max(...ys);
-    if (E < 0) fo.parts.forEach((pt, i) => {
-      const q0 = pose(pt, i, n, g, (y1 - pt.p[1]) / (y1 - y0 || 1)); if (!q0.on) return; const ry = Q.axis([0, 1, 0], o.cam.rot || 0), M = trs(Q.rot(ry, q0.p), Q.mul(ry, Q.mul(Q.axis([.3, 1, .2], q0.twist), pt.q)), pt.s.map(v => v * q0.big)), nw = V.norm([.16 * Math.sin(i * 2.4 + .6), 1, .16 * Math.cos(i * 2.4 + .6)]), nl = V.norm([0, 1, 2].map(k => M[k * 4] * nw[0] + M[k * 4 + 1] * nw[1] + M[k * 4 + 2] * nw[2]));
+    if (sh === 2 && fv > .5) { const m = ts - 6.6, e = 1 - Math.exp(-m * 3.6), w = .085 * Math.exp(-m * 5.6) + .003; gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, HH); use('macro'); u1('uK', o.cam.k); u1('uW', w); u1('uT', t); u1('uAsp', asp); u2('uSf', .175 * (1 - e) - .03, -.24 * (1 - e) + .04); fsq(); return; }
+    if (E < 0 && !stone) fo.parts.forEach((pt, i) => {
+      const q0 = pose(pt, i, n, g, (y1 - pt.p[1]) / (y1 - y0 || 1)), gp = gat ? Gather.piece(sh, i, tNow) : null; if (gat && fv > .5 ? !gp : !q0.on) return;
+      if (gp) { // 照原片的路：畫面上的位置，和整顆的排法，照併進去的程度混合
+        const wz = z => 2 * z / f / 100, S0 = wh[3] * wz(d) / 2.9, an = spot(wh[1] / 100, wh[2] / 100, d), R = Q.mul(camQ, Q.axis([0, 1, 0], -wh[4])), pf = Q.rot(R, pt.p).map((v, k) => an[k] + v * S0), J = 0, cu_ = CO[i], dz = d * (1 + .05 * Math.sin(i * 2.4) * (1 - J)), pa = spot(gp[1] / 100, gp[2] / 100, dz), Sa = 1.22 * gp[3] * wz(dz) / (cu_ === undefined ? Gather.LEN[i] : 1.98);
+        const qf = Q.mul(R, pt.q), qa = Q.mul(Q.mul(camQ, Q.axis([0, 0, 1], -gp[4] * Math.PI / 180)), Q.mul(Q.axis([0, 1, 0], cu_ === undefined ? face(pt) + .4 + .14 * (tNow - 12) : .22 * Math.sin(tNow * .5 + i)), cu_ === undefined ? pt.q : [0, 0, 0, 1])), P1 = V.mix(pa, pf, J), S1 = Sa * Math.pow(S0 / Sa, J), q1 = Q.lerp(qa, qf, J);
+        const q9 = Q.mul(Q.axis([.3, 1, .2], q0.twist), pt.q), p9 = q0.on ? q0.p : P1, W = q0.on ? fv : 1, M = trs(V.mix(p9, P1, W), Q.lerp(q9, q1, W), pt.s.map(v => mix1(v * q0.big, (cu_ === undefined ? v : 1) * S1, W)));
+        list.push({ M, Mi: inv(M), cut: [0, 1, 0, 9], grow: 0, seed: 0, sc: Math.cbrt(pt.s[0] * pt.s[1] * pt.s[2]) * S1, l: cells ? i : cu_ === undefined || fv < .5 ? pt.l : LAYERS + cu_, m: cu_ !== undefined || Math.max(...pt.s) > .6 ? heroM : heroS, br: 1 + (gp[6] * .30 - 1) * fv, fr: gp[6] * fv }); return;
+      }
+       const ry = Q.axis([0, 1, 0], o.cam.rot || 0), M = trs(Q.rot(ry, q0.p), Q.mul(ry, Q.mul(Q.axis([.3, 1, .2], q0.twist), pt.q)), pt.s.map(v => v * q0.big)), nw = V.norm([.16 * Math.sin(i * 2.4 + .6), 1, .16 * Math.cos(i * 2.4 + .6)]), nl = V.norm([0, 1, 2].map(k => M[k * 4] * nw[0] + M[k * 4 + 1] * nw[1] + M[k * 4 + 2] * nw[2]));
       list.push({ M, Mi: inv(M), cut: [...nl, q0.w], grow: q0.grow, seed: (i * 3.7 + S.form) % 11, sc: Math.cbrt(pt.s[0] * pt.s[1] * pt.s[2]) * q0.big, l: cells ? i : pt.l, m: Math.max(...pt.s) > .6 ? heroM : heroS });
     });
     if (list.length) bakeVolume(list, H0, (cells ? 'p' : '') + S.form + '/' + (g >= .98 ? 1 : g.toFixed(5)) + (o.cam.rot ? 'r' + o.cam.rot.toFixed(4) : '')); // 自轉時厚度和光也要跟著重算
     const sc = msaa > 1 ? F.ms.f : F.scene.f; const camU = () => { u3('uCam', eye); u3('uFwd', fw); um('uVP', VP); };
     gl.bindFramebuffer(gl.FRAMEBUFFER, sc); gl.viewport(0, 0, W, HH); gl.disable(gl.BLEND); gl.depthMask(true); gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.DEPTH_TEST);
-    use('bg'); um('uIVP', IVP); u1('uAsp', asp); u1('uT', t); u1('uG', g); u1('uFlash', S.flash * calm); fsq();
+    use('bg'); um('uIVP', IVP); u1('uAsp', asp); u1('uT', t); u1('uG', g); u1('uPr', Math.max(o.cam.pr || 0, sh > 1 ? fv * .45 : 0)); u1('uBk', sh > 2 ? fv : 0); u1('uFlash', S.flash * calm); fsq();
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
     // 弧線
     const pr = o.cam.pr || 0, cu = o.cam.cu || 0, early = .22 * cu;
     arcs.forEach((a, i) => { a.p = Math.min(1, a.p + dt / .55); const e = 1 - Math.pow(1 - a.p, 4), vis = sm(a.g0, a.g0 + .16, g + early) * (o.cam.arcs === undefined ? 1 : sm(0, .06, o.cam.arcs - (i * .618) % 1)); a.th += a.spd * dt; const head = E >= 0 ? 0 : Math.min(e, vis); arcM.data.set([a.r * (1 + S.xs * .012) * (1 + .16 * cu), a.dr, a.y * (1 - .35 * cu) + (a.y > 0 ? (i & 1 ? -3.0 : .75) * cu : 0), a.dy * (1 - .5 * cu), a.th - (1 - e) * 1.6 * Math.sign(a.len), a.len, a.w * (1 + cu * .15), a.seed, 0, vis <= 0 || E >= 0 ? 0 : head, a.hot * (1 + S.pulse * .5), (1 - a.p) * .55 * calm], i * 12); });
-    upload(arcM); use('arc'); camU(); u1('uCu', cu); u1('uT', t); u1('uPix', pix); u1('uAsp', asp); u4('uTiltQ', cu ? Q.mul(Q.axis([0, 0, 1], .30 * cu), Q.mul(Q.axis([1, 0, 0], .16 * cu), TILT)) : TILT); drawInst(arcM);
+    upload(arcM); use('arc'); u1('uBz', 0); camU(); u1('uCu', cu); u1('uT', t); u1('uPix', pix); u1('uAsp', asp); u4('uTiltQ', cu ? Q.mul(Q.axis([0, 0, 1], .30 * cu), Q.mul(Q.axis([1, 0, 0], .16 * cu), TILT)) : TILT); if (!gat && !(fv > .5 && sh === 6)) drawInst(arcM);
+    if (gat || (fv > .5 && sh === 6)) { const L = Gather.curves(sh, o.cam.k); L.forEach(([w, z, p, br], i) => { const a = spot(p[0] / 100, p[1] / 100, d * z), b = spot(p[2] / 100, p[3] / 100, d * z), c = spot(p[4] / 100, p[5] / 100, d * z); curM.data.set([...a, .0027 * w * d * z, ...b, (i * .618) % 1, ...c, .8 * (br || 1)], i * 12); }); if (L.length) { upload(curM, L.length); u1('uBz', 1); drawInst(curM, L.length); u1('uBz', 0); } }
     // 碎片
     use('frag'); camU(); bind('uSh', 0, TA, shTex[0]); bind('uSh2', 1, TA, shTex[1]); bind('uEnv', 2, TC, envTex); u1('uShSize', SS); u1('uT', t); u1('uG', g + early); u1('uLit', cu); u1('uKick', S.kick + (E >= 0 ? 9 * (1 - Math.exp(-E * 3)) : 0)); u1('uE', E); u1('uPulse', S.pulse); u4('uTiltQ', TILT);
-    // 畫面座標 → 世界座標，照原片的位置擺
-    const spot = (u, v, z) => { const X = (u * 2 - 1 - (o.cam.x || 0)) * z * asp / f, Y = (1 - v * 2 - (o.shift || 0) - (o.cam.y || 0)) * z / f; return [0, 1, 2].map(k => eye[k] + fw[k] * z + rt[k] * X + up[k] * Y); };
-    const props = pr > .01 && PROP[o.cam.shot]; if (props) { const k = o.cam.k; props.forEach((p, i) => { const z = p[4] * d, s = z / f * pr * 1.8, q = propS[i]; propM.data.set([...spot(p[0] + (p[2] - p[0]) * k, p[1] + (p[3] - p[1]) * k, z), q[1], p[5] * s, p[6] * s, p[5] * s * .8, q[0], q[2], q[3], q[4], q[5]], i * 12); }); upload(propM, props.length); }
-    gl.enable(gl.CULL_FACE); if (props) { u1('uMode', 3); u1('uLit', 1); drawInst(propM, props.length); u1('uLit', cu); } u1('uMode', 0); if (!props) drawInst(midM); if (E < 0) { u1('uMode', 1); drawInst(fragM); } else {
+    const tkw = sh > 2 ? (fv > .5 ? 1 : 0) : pr, TK = E < 0 && tkw > .01 && TRACKS[o.cam.shot], tcs = ts * 100, first = o.cam.shot === 0, tkAt = q => { const a = first && q[0] < -5 ? -52 : q[0]; if (tcs < a || tcs > q[1]) return null; const v = (tcs - q[0]) / (q[1] - q[0]), A = (1 - v) * (1 - 2 * v), B = 4 * v * (1 - v), C = v * (2 * v - 1), e = Math.min(1, (tcs - a) / 9 + .15, (q[1] - tcs) / 9 + .15); return [(q[2] * A + q[4] * B + q[6] * C) / 1000, (q[3] * A + q[5] * B + q[7] * C) / 1000, e]; };
+    const props = tkw > .01 && (PROP[o.cam.shot] || TK) ? (PROP[o.cam.shot] || []).slice() : null; let nTrk = 0; if (props && TK && !first) TK.forEach((q, i) => { const p = nTrk < 1400 && tkAt(q); if (!p) return; const z = (.92 + (i * .618 % 1) * .3) * d, e = z / f * tkw * 1.35 * p[2], b = Math.min(1, 24 / Math.max(q[8], q[9])), w = q[8] / 1000 * b * e, h = q[9] / 1000 * b * e, r = propS[i % 420]; trkM.data.set([...spot(p[0], p[1], z), r[1], w, h, Math.min(w, h), r[0], r[2], r[3], r[4], r[5]], nTrk++ * 12); }); if (nTrk) upload(trkM, nTrk);
+    if (props) { const k = o.cam.k; props.forEach((p, i) => { const z = p[4] * d, s = z / f * tkw * 1.8, q = propS[(p[7] || i) % 420]; propM.data.set([...spot(p[0] + (p[2] - p[0]) * k, p[1] + (p[3] - p[1]) * k, z), q[1], p[5] * s, p[6] * s, p[5] * s * .8, q[0], q[2], q[3], q[4], q[5]], i * 12); }); upload(propM, props.length); }
+    gl.enable(gl.CULL_FACE); if (props) { u1('uMode', 3); u1('uLit', 1); drawInst(propM, props.length); if (nTrk) { u1('uLit', .3); drawInst(trkM, nTrk); } u1('uLit', cu); } u1('uMode', 0); if (!props) drawInst(midM); if (E < 0) { u1('uMode', 1); if (!TK || sh < 3) drawInst(fragM); } else {
       u1('uMode', 2); drawInst(bitM); gl.disable(gl.CULL_FACE); const eu = () => { camU(); u1('uE', E); };
       use('fly'); eu(); drawInst(flyM); if (E > .4) { use('pet'); eu(); bind('uEnv', 2, TC, envTex); drawInst(petM); }
     }
@@ -207,25 +240,32 @@ function createRenderer(canvas) {
     // 音晶本體
     gl.bindFramebuffer(gl.FRAMEBUFFER, sc); gl.viewport(0, 0, W, HH); gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE);
     for (const h of list) h.z = V.dot([h.M[12] - eye[0], h.M[13] - eye[1], h.M[14] - eye[2]], fw); list.sort((a, b) => a.z - b.z);
-    const each = full => { u1('uSwell', swell); for (const h of list) { um('uM', h.M); u1('uLayer', h.l); u4('uCutP', h.cut); u4('uCutQ', [h.grow, h.seed, 0, 0]); if (full) um('uMi', h.Mi); u1('uCap', 0); gl.bindVertexArray(h.m.vao); gl.drawElements(gl.TRIANGLES, h.m.n, gl.UNSIGNED_SHORT, 0); if (h.grow > 0) { gl.disable(gl.CULL_FACE); u1('uCap', 1); gl.bindVertexArray(capM.vao); gl.drawElements(gl.TRIANGLES, capM.n, gl.UNSIGNED_SHORT, 0); gl.enable(gl.CULL_FACE); } } };
+    const each = full => { u1('uSwell', swell); for (const h of list) { um('uM', h.M); u1('uLayer', h.l); u4('uCutP', h.cut); u4('uCutQ', [h.grow, h.seed, 0, 0]); if (full) { um('uMi', h.Mi); u1('uBr', h.br || 1); u1('uFr', h.fr || 0); } u1('uCap', 0); gl.bindVertexArray(h.m.vao); gl.drawElements(gl.TRIANGLES, h.m.n, gl.UNSIGNED_SHORT, 0); if (h.grow > 0) { gl.disable(gl.CULL_FACE); u1('uCap', 1); gl.bindVertexArray(capM.vao); gl.drawElements(gl.TRIANGLES, capM.n, gl.UNSIGNED_SHORT, 0); gl.enable(gl.CULL_FACE); } } };
     // 先只寫深度，再上色：每個像素只算一次
     if (list.length) { use('depth'); um('uVP', VP); bind('uSh', 0, TA, H0); u1('uShSize', SS); gl.colorMask(false, false, false, false); each(false); gl.colorMask(true, true, true, true); gl.depthMask(false);
-    use('hero'); camU(); bind('uSh', 0, TA, H0); bind('uSh2', 1, TA, H1); bind('uEnv', 2, TC, envTex); bind('uBack', 3, T2, F.back.t); bind('uVA', 4, T3, VA.t); bind('uVB', 5, T3, VB.t); bind('uNz', 6, T3, NZ.t); u1('uShSize', SS); u1('uT', t); ui('uSteps', o.lite ? 5 : Qh.steps); ui('uVSteps', o.lite ? 9 : Qh.vsteps); u3('uLo', lo); u3('uHi', hi); u3('uL1', L1); u3('uL2', L2); u1('uGlow', (S.flash * .22 + S.pulse * .10) * calm + (o.cam.glow || 0)); u1('uDense', LK.dense); u1('uWarm', LK.warm + (o.cam.warm || 0)); u1('uClear', LK.clear); u1('uPale', o.cam.pale || 0); u1('uTop', o.cam.top || 0); u1('uMot', LK.mottle); u1('uWr', LK.wrinkle); u1('uYoung', 1 - sm(.92, 1, g));
+    use('hero'); camU(); bind('uSh', 0, TA, H0); bind('uSh2', 1, TA, H1); bind('uEnv', 2, TC, envTex); bind('uBack', 3, T2, F.back.t); bind('uVA', 4, T3, VA.t); bind('uVB', 5, T3, VB.t); bind('uNz', 6, T3, NZ.t); u1('uShSize', SS); u1('uT', t); ui('uSteps', o.lite ? 5 : Qh.steps); ui('uVSteps', o.lite ? 9 : Qh.vsteps); u3('uLo', lo); u3('uHi', hi); u3('uL1', L1); u3('uL2', L2); u1('uGlow', (S.flash * .22 + S.pulse * .10) * calm + (o.cam.glow || 0)); u1('uDense', LK.dense); u1('uWarm', LK.warm + (o.cam.warm || 0)); u1('uClear', LK.clear); u1('uPale', o.cam.pale || 0); u1('uTop', o.cam.top || 0);  u1('uMot', LK.mottle); u1('uWr', LK.wrinkle); u1('uYoung', 1 - sm(.92, 1, g));
     each(true); } gl.depthMask(true);
+    if (stone) { gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); use('stone'); camU(); um('uIVP', IVP); bind('uHt', 0, T2, stN); bind('uEnv', 2, TC, envTex); bind('uNz', 6, T3, NZ.t); u4('uBox', SBOX); u4('uKey', stone.glow); u3('uOff', [0, 0, 0]); u1('uSc', 1); u1('uT', t); u1('uTwo', stone.two); u1('uBase', 0);
+      const w = stone.two, pl = [[0, .02, 1, .345], [-.50, 0, .866, .60], [.42, 0, .907, .47], [1, -.02 + .10 * w, 0, .60 + .10 * w], [.93, -.30 * w, .30, .62 + .05 * w], [-1, -.02, 0, .94 + .6 * w], [0, 0, -1, .44], [.7, 0, -.7, .62], [-.7, 0, -.7, .80 + .4 * w], [0, -1, 0, 3]], pa = new Float32Array(40); pl.forEach((p, i) => { const l = Math.hypot(p[0], p[1], p[2]); pa.set(p.map(v => v / l), i * 4); });
+      gl.uniform4fv(cur.get('uPl'), pa); ui('uNP', 10); ui('uN1', o.lite ? 36 : 72); ui('uN2', o.lite ? 14 : 30); ui('uBi', 3); fsq(); }
     gl.disable(gl.CULL_FACE); gl.disable(gl.DEPTH_TEST); resolve(); if (msaa > 1) gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
     // 景深
-    gl.bindFramebuffer(gl.FRAMEBUFFER, F.dof.f); gl.viewport(0, 0, F.dof.w, F.dof.h); use('dof'); bind('uScene', 0, T2, F.scene.t); u2('uPx', 1 / F.dof.w, 1 / F.dof.h); u1('uFocus', foc); const dk = 1 - (o.cam.crisp || 0), mx = F.dof.h * .020 * (.25 + .75 * Math.min(2, dk)); u1('uMax', mx); u1('uK', F.dof.h * .026 * dk); ui('uN', o.lite ? 10 : Qh.dofN); fsq();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, F.dof.f); gl.viewport(0, 0, F.dof.w, F.dof.h); use('dof'); bind('uScene', 0, T2, F.scene.t); u2('uPx', 1 / F.dof.w, 1 / F.dof.h); u1('uFocus', foc); const dk = 1 - (o.cam.crisp || 0) + 2.6 * pr * (o.cam.shot === 0 ? 1 : 0), df = o.cam.def || 0, mx = F.dof.h * (.020 * (.25 + .75 * Math.min(2, dk)) + df); u1('uDef', F.dof.h * df); u1('uDz', o.cam.shot === 0 ? .13 - .10 * pr : .13); u1('uMax', mx); u1('uK', F.dof.h * .026 * dk); ui('uN', Math.round((o.lite ? 10 : Qh.dofN) * (1 + Math.min(1.6, df * 60)))); fsq();
     gl.bindFramebuffer(gl.FRAMEBUFFER, F.hdr.f); gl.viewport(0, 0, W, HH); use('mix'); bind('uScene', 0, T2, F.scene.t); bind('uDof', 1, T2, F.dof.t); u2('uPx', 1 / F.dof.w, 1 / F.dof.h); fsq();
     // 加亮層
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); const add = () => { camU(); bind('uScene', 0, T2, F.scene.t); u2('uPx', 1 / W, 1 / HH); u2('uRes', W * .5, HH * .5); u1('uT', t); };
-    if (E < 0) { use('line'); add(); u1('uG', g); drawInst(lineM); } else { use('gold'); add(); u1('uE', E); gl.bindVertexArray(vaoNone); gl.drawArrays(gl.POINTS, 0, GOLD); }
+    if (E < 0) { use('line'); add(); u1('uTn', sh > 2 ? fv : 0); u1('uLk', 1 - fv * (sh === 7 ? .93 : sh === 6 ? .55 : sh === 5 ? .45 : 0)); u1('uG', g); drawInst(lineM); } else { use('gold'); add(); u1('uE', E); gl.bindVertexArray(vaoNone); gl.drawArrays(gl.POINTS, 0, GOLD); }
     let live = 0; sparks.forEach((s, i) => { s.t += dt; const L = .15, on = s.t >= 0 && s.t < L; const k = on ? s.k * (s.t < .02 ? .6 : 1) * Math.pow(1 - s.t / L, .55) * calm : 0, st = Math.floor(Math.max(0, s.t) / .042); if (k > 0) live++; sparkM.data.set([s.r || 1, s.y || 0, (s.a || 0) + st * .05, s.l || 1, ((s.sd || 0) + st * .013) % 1, k * 1.15, s.w || .01, s.j || 1, s.sl || 0, 0, 0, 0], i * 12); });
     if (live) { upload(sparkM); use('spark'); add(); u4('uTiltQ', TILT); drawInst(sparkM); }
     let c = 0; const D = dotM.data, put = (p, s, col, k, kind, rot, ar, sd) => { if (c >= DOT || !(k > .003)) return; D.set([p[0], p[1], p[2], s, col[0] * k, col[1] * k, col[2] * k, kind, rot || 0, ar || 1, sd || 0, 0], c * 12); c++; };
+    const dsz = o.cam.def ? o.cam.def * 2 : 0;
     for (const [a, r, y, k] of dust) { const an = a + t * .02 * (1 + k); put([Math.cos(an) * r, ((y + t * .04 * (k - .3) + 3.5) % 7 + 7) % 7 - 3.5, Math.sin(an) * r], .005 + k * .007, [.55, .50, 1], .25 + .6 * Math.pow(Math.abs(Math.sin(t * (.4 + k) + k * 50)), 6), 0); }
-    for (const [a, r, y, k] of ringsD) { const an = a - t * .025 * (.5 + k), q = Q.rot(TILT, [Math.cos(an) * r, y + .2 * Math.sin(t * .3 + k * 9), Math.sin(an) * r]); const z = V.dot([q[0] - eye[0], q[1] - eye[1], q[2] - eye[2]], fw), bl = Math.min(1, Math.abs(z - d) / z * 1.4); put(q, .014 + .105 * bl * (.35 + k), k > .75 ? [.80, .82, 1.15] : [.34, .29, .95], (.22 + .75 * k * k) * sm(.02, .2, g), bl > .16 ? (k * 7 % 1 < .3 ? 1 : 2) : 0, 0, .78, k); }
-    const rg = sm(.02, .10, g) * (1 - sm(.34, .52, g)); if (rg > .01) for (const [x, y, z, k] of rise) { const h = (y + t * (.05 + .07 * k)) % 1; put([x * (.45 + .55 * h), -1.6 + h * 4.6, z * (.45 + .55 * h)], .009 + .015 * k * k, k > .8 ? [.85, .84, 1.15] : [.50, .42, 1.05], rg * Math.sin(h * Math.PI) * (k > .88 ? .8 : .45 + k * 1.5), k > .88 ? 2 : 1, 0, .68, k); }
-    if (pr > .01 && o.cam.shot === 0) { const T = o.cam.st, mv = .045 * T + .10 * (1 - Math.exp(-T * 3)); for (const [u, v, k, m] of bokeh) { const z = d * (1.5 + k * 1.2), y = ((v - mv * (.5 + m)) % 1 + 1) % 1; if (y > .62) continue; put(spot(u - .05 * T * (m - .4), y, z), (.026 + .026 * m) * z / f, k > .6 ? [.85, .84, 1.15] : [.46, .40, 1.05], pr * (.9 + 2.2 * m * m) * (1 - sm(.45, .62, y)), k > .85 ? 2 : 1, 0, .66, k); } } // 第 1 鏡滿天的失焦光圈
+    for (const [a, r, y, k] of ringsD) { const an = a - t * .025 * (.5 + k), q = Q.rot(TILT, [Math.cos(an) * r, y + .2 * Math.sin(t * .3 + k * 9), Math.sin(an) * r]); const z = V.dot([q[0] - eye[0], q[1] - eye[1], q[2] - eye[2]], fw), bl = Math.min(1, Math.abs(z - d) / z * 1.4); put(q, (.014 + .105 * bl * (.35 + k)) * (1 + dsz * 30), k > .75 ? [.80, .82, 1.15] : [.34, .29, .95], (.22 + .75 * k * k) * sm(.02, .2, g) * (1 - .75 * pr) * (sh > 2 ? 1 - .92 * fv : 1) / (1 + dsz * 45), bl > .16 ? (k * 7 % 1 < .3 ? 1 : 2) : 0, 0, .78, k); }
+    const rg = sm(.02, .10, g) * (1 - sm(.34, .52, g)) * (1 - pr); if (rg > .01) for (const [x, y, z, k] of rise) { const h = (y + t * (.05 + .07 * k)) % 1; put([x * (.45 + .55 * h), -1.6 + h * 4.6, z * (.45 + .55 * h)], .009 + .015 * k * k, k > .8 ? [.85, .84, 1.15] : [.50, .42, 1.05], rg * Math.sin(h * Math.PI) * (k > .88 ? .8 : .45 + k * 1.5), k > .88 ? 2 : 1, 0, .68, k); }
+    if (TK && first) TK.forEach((q, i) => { const p = tkAt(q); if (!p) return; const h = i * .618 % 1, w = q[8] / 1000, H1 = q[9] / 1000, L = q[10] / 100, z = d * (1.25 + .5 * h), big = Math.max(w, H1) > .062 || h > .72; if (H1 < .014) { put(spot(p[0], p[1], z), H1 * .8 * z / f, [.9, .86, 1.2], pr * p[2] * L * 1.2, 0); return; }
+      put(spot(p[0], p[1], z), Math.max(.036, H1 * 1.25) * z / f, L > .55 ? [.92, .88, 1.12] : [.50, .38, 1.02], pr * p[2] * (.10 + L * L * 1.9), big ? 2 : 1, 0, Math.min(.9, Math.max(.6, w / H1)), big ? h : .15 + .85 * h * L); });
+    if (TK && first) { const T = [[-.52, .84, .30], [-.3, .81, .215], [.2, .806, .15], [.9, .73, .13], [1.6, .70, .15], [2.3, .695, .20], [3.13, .69, .23]]; let i = 0; while (i < 5 && ts > T[i + 1][0]) i++; const k = Math.min(1, Math.max(0, (ts - T[i][0]) / (T[i + 1][0] - T[i][0]))), x = T[i][1] + (T[i + 1][1] - T[i][1]) * k, y = T[i][2] + (T[i + 1][2] - T[i][2]) * k, z = d * 1.6, ro = -1.1 * (1 - sm(-.4, .5, ts)) - .18, B = 1 - .65 * sm(1.6, 2.6, ts); /* 右上角那塊失焦的大碎片 */
+      put(spot(x, y, z), .19 * z / f, [.42, .36, .95], 1.1 * pr * B, 2, ro, .52, .31); put(spot(x - .012, y - .015, z), .12 * z / f, [.92, .90, 1.1], 1.5 * pr * B, 2, ro, .55, .77); }
     for (const l of lumps) { if (l.t > l.life) continue; l.t += dt; if (l.t < 0 || !l.p) continue; const e = Math.exp(-l.drag * dt); for (let k = 0; k < 3; k++) { l.p[k] += l.v[k] * dt; l.v[k] *= e; } l.p[1] += .05 * dt; const u = Math.min(1, l.t / l.life), z = V.dot([l.p[0] - eye[0], l.p[1] - eye[1], l.p[2] - eye[2]], fw), bl = Math.min(1, Math.abs(z - d) / Math.max(z, .5) * 1.6); put(l.p, l.s * (2.1 + 1.4 * bl), [.60, .58, 1.10], l.k * calm * Math.min(1, l.t * 30) * Math.pow(1 - u, 1.3) * .80, l.ring ? 1 : 2, l.sd * 6.3, .62 + l.sd * .4, l.sd); }
     if (E >= 0) { const z = .55 + 2.9 * Math.exp(-E * 6.5) + .9 * sm(1.5, 2.1, E); put([0, 0, 0], z * 1.5, [1, .93, .90], 1.0, 4, 0, 1, E * 3); }
     if (c) { gl.blendFunc(gl.ONE, gl.ONE); upload(dotM, c); use('dot'); add(); drawInst(dotM, c); }

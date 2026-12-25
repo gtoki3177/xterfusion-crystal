@@ -93,7 +93,7 @@ void main(){
 
 // ---------- 背景 ----------
 GLSL.bg = GLSL.common + `
-in vec2 uv;uniform mat4 uIVP;uniform float uAsp,uT,uG,uFlash;out vec4 o;
+in vec2 uv;uniform mat4 uIVP;uniform float uAsp,uT,uG,uFlash,uPr,uBk;out vec4 o;
 // 從正上方打下來的紫光：上下、左右的亮度照原片量出來的曲線
 vec3 bgCol(vec3 d,vec2 s){
  float dr=(vn3(vec3(s*vec2(1.6,.7),uT*.05))-.5);float x=s.x+dr*.10,y=smoothstep(-1.1,.95,s.y);
@@ -103,7 +103,7 @@ vec3 bgCol(vec3 d,vec2 s){
  vec3 c=px*py*mix(vec3(1.,.53,1.85),vec3(1.,.575,2.50),y)*mix(.80,1.,uG);
  vec2 p=s*.5;return c/(1.-.46*smoothstep(.08,.62,dot(p,p)*1.5));}
 void main(){vec2 s=uv*2.-1.;vec4 a=uIVP*vec4(s,1,1),b=uIVP*vec4(s,-1,1);vec3 d=normalize(a.xyz/a.w-b.xyz/b.w);
- vec3 c=(bgCol(d,s)*vec3(.93,.93,.96)+vec3(.0032,.0030,.0036))*(1.+uFlash*.22);o=vec4(c,60.);}`;
+ vec3 c=(bgCol(d,s)*vec3(.93,.93,.96)+vec3(.0032,.0030,.0036))*(1.+uFlash*.22);c=mix(c,c*vec3(.80,.66,.66)+vec3(.0098,.0040,.0185),uPr);c+=uBk*(c*.10+vec3(.0050,.0026,.0105));o=vec4(c,60.);}`;
 
 // ---------- 音晶碎片 ----------
 GLSL.shardFn = `
@@ -173,7 +173,7 @@ in vec3 vO;in vec3 vW;out vec4 o;void main(){edgeD(vO);o=vec4(0);}`;
 GLSL.heroFS = GLSL.common + `precision highp sampler3D;
 ` + GLSL.shardFn + GLSL.cutFn + GLSL.cutTest + `
 in vec3 vO;in vec3 vW;out vec4 o;
-uniform mat4 uVP,uM,uMi;uniform vec3 uCam,uFwd,uL1,uL2,uLo,uHi;uniform float uT,uGlow,uSwell,uDense,uYoung,uWarm,uClear,uMot,uPale,uTop;
+uniform mat4 uVP,uM,uMi;uniform vec3 uCam,uFwd,uL1,uL2,uLo,uHi;uniform float uT,uGlow,uSwell,uDense,uYoung,uBr,uFr,uWarm,uClear,uMot,uPale,uTop;
 uniform samplerCube uEnv;uniform sampler2D uBack;uniform sampler3D uVA,uVB,uNz;uniform int uSteps,uVSteps;
 const vec3 YF[4]=vec3[4](vec3(4.6,2.2,0),vec3(11.,4.6,7.),vec3(19.,7.5,3.),vec3(43.,17.,0));const vec4 YA=vec4(.34,.29,.21,.16);
 uniform float uWr;float wr(vec3 p){vec4 n=textureLod(uNz,p,0.);return 1.-abs(n.r*.7+n.g*.3-.5)*4.2;}
@@ -186,7 +186,7 @@ void main(){
  if(uYoung>0.){vec3 q=vO*vec3(9.,5.,9.);nO=normalize(nO+(vec3(vn3(q),vn3(q+17.),vn3(q+31.))-.5)*.62*uYoung);}
  // 中等大小的皺褶：扭過的雜訊取稜線，順著長軸拉長
  float crease=0.;if(uYoung<1.&&uCap<.5){vec3 w=vO+(textureLod(uNz,vO*.31+uLayer*.17,0.).rgr-.5)*.55;vec3 k=vec3(.62,.36,.62)*.72;float e=.035;
-  float a=wr(w*k),x=wr((w+vec3(e,0,0))*k),y=wr((w+vec3(0,e,0))*k),z=wr((w+vec3(0,0,e))*k);nO=normalize(nO-(vec3(x,y,z)-a)/e*.10*uWr*(1.-uYoung));crease=smoothstep(.72,1.,a)*(1.-uYoung);}
+  float a=wr(w*k),x=wr((w+vec3(e,0,0))*k),y=wr((w+vec3(0,e,0))*k),z=wr((w+vec3(0,0,e))*k);nO=normalize(nO-(vec3(x,y,z)-a)/e*.10*uWr*(1.-uYoung)*(uFr>0.?.3:1.));crease=smoothstep(.72,1.,a)*(1.-uYoung);}
  vec3 N=wn(nO);if(dot(N,V)>-.02)N=normalize(N-V*(dot(N,V)+.05));
  float ci=clamp(-dot(N,V),0.,1.),F=.04+.96*pow(1.-ci,5.);
  vec4 nz=textureLod(uNz,vW*.55,0.),nz2=textureLod(uNz,vW*1.7+.3,0.);
@@ -240,10 +240,11 @@ void main(){
  // 還在長的斷面：邊緣一顆一顆亮起來
  if(uCutQ.x>0.){float bead=smoothstep(.55,.80,vn3(vO*150.+uT*.6));c+=(1.-.72*uPale)*uCutQ.x*vec3(.95,.94,1.14)*(exp(-ed*130.)*(.30+6.5*bead));
   if(uCap>.5)c+=uCutQ.x*vec3(.90,.88,1.2)*(.02+.75*pow(vn3(vO*3.1+4.),4.)+1.6*pow(vn3(vO*17.),9.));}
- c*=1.+(gr-.5)*.10;c*=1.+uGlow;
+ c*=1.+(gr-.5)*.10;c*=(1.+uGlow)*uBr;
  {float l=dot(c,vec3(.3,.5,.2));l=mix(l,l*l*1.7,.45);c=mix(c,l*mix(vec3(.66,.47,1.95),vec3(1.08,1.0,1.30),smoothstep(.18,1.0,l))*1.25+vec3(.016,.008,.060),uPale);
-  if(uYoung>0.&&uPale>0.&&uCap<.5){float g=0.;for(int k=0;k<uOct-2;k++){float S=k==0?20.:38.;vec3 q=vO*vec3(S,S*.62,S)+vn3(vO*6.)*3.,id=floor(q),f=fract(q)-.5;float h=h13(id);f+=vec3(h-.5,fract(h*7.)-.5,fract(h*13.)-.5)*.5;g+=step(.60,h)*smoothstep(.24,.05,length(f))*(.35+.65*pow(abs(sin(uT*(.6+h)+h*90.)),4.));}c+=vec3(.92,.88,1.15)*g*uYoung*uPale*(.25+5.*smoothstep(-.1,.75,dot(N,normalize(vec3(-.55,.75,.1)))));}
+  if(uYoung>0.&&uPale>0.&&uCap<.5&&uFr<=0.){float g=0.;for(int k=0;k<uOct-2;k++){float S=k==0?20.:38.;vec3 q=vO*vec3(S,S*.62,S)+vn3(vO*6.)*3.,id=floor(q),f=fract(q)-.5;float h=h13(id);f+=vec3(h-.5,fract(h*7.)-.5,fract(h*13.)-.5)*.5;g+=step(.60,h)*smoothstep(.24,.05,length(f))*(.35+.65*pow(abs(sin(uT*(.6+h)+h*90.)),4.));}c+=vec3(.92,.88,1.15)*g*uYoung*uPale*(.25+5.*smoothstep(-.1,.75,dot(N,normalize(vec3(-.55,.75,.1)))));}
   c*=mix(1.,mix(.34,2.3,smoothstep(-.35,1.15,vW.y)),uTop);} // 生長鏡頭：淡白透亮、上亮下暗
+ if(uFr>0.){float k=dot(N,normalize(-uFwd*.45+vec3(0,.75,0)+cross(uFwd,vec3(0,1,0))*-.5)),b=smoothstep(.36,.70,textureLod(uNz,(vW+T*.3)*vec3(.40,.26,.40)+uLayer*.13,0.).r*.72+nz.r*.18+nz2.g*.10),h=(.05+.20*smoothstep(-.2,1.,k)+.85*b*b*smoothstep(-.7,.5,k))*mix(.35,1.,smoothstep(.1,.75,ci))*uFr*.86;c+=h*mix(vec3(.56,.38,1.30),vec3(.93,.90,1.16),smoothstep(.12,.70,h));}
  o=vec4(c,dot(vW*uSwell-uCam,uFwd));
 }`;
 
@@ -315,8 +316,9 @@ GLSL.arcVS = GLSL.common + `
 layout(location=0) in vec2 aU;layout(location=1) in vec4 a0;layout(location=2) in vec4 a1;layout(location=3) in vec4 a2;
 uniform mat4 uVP;uniform vec3 uCam,uFwd;uniform float uT,uPix,uAsp;uniform vec4 uTiltQ;
 out vec3 vN,vTn,vW;out vec4 vA;
-vec3 path(float s){float th=a1.x+s*a1.y;float r=a0.x+a0.y*s;float y=a0.z+a0.w*s+.05*sin(th*2.+a1.w*9.);return qrot(uTiltQ,vec3(cos(th)*r,y,sin(th)*r));}
-void main(){float s=mix(a2.x,a2.y,aU.x);vec3 P=path(s),Q=path(s+.004);vec3 T=normalize(Q-P);
+uniform float uBz;vec3 path(float s){if(uBz>.5){float q=1.-s;return a0.xyz*q*q+a1.xyz*2.*s*q+a2.xyz*s*s;}float th=a1.x+s*a1.y;float r=a0.x+a0.y*s;float y=a0.z+a0.w*s+.05*sin(th*2.+a1.w*9.);return qrot(uTiltQ,vec3(cos(th)*r,y,sin(th)*r));}
+void main(){if(uBz>.5){float s=aU.x;vec3 P=path(s),T=normalize(path(s+.004)-path(s-.004)),B=normalize(cross(T,P-uCam)),U=cross(B,T);float z=dot(P-uCam,uFwd),w=max(a0.w,z*uPix*.55);vec3 N=B*cos(aU.y)+U*sin(aU.y);vW=P+N*w;vN=N;vTn=T;vA=vec4(length(a2.xyz-a0.xyz)*s,a1.w,a2.w,0.);gl_Position=a0.w<=0.?vec4(2,2,2,1):uVP*vec4(vW,1);return;}
+ float s=mix(a2.x,a2.y,aU.x);vec3 P=path(s),Q=path(s+.004);vec3 T=normalize(Q-P);
  vec3 up=qrot(uTiltQ,vec3(0,1,0));vec3 B=normalize(cross(T,up));vec3 U=cross(B,T);
  float len=abs(a2.y-a2.x)*abs(a1.y)*a0.x;float e=min(aU.x,1.-aU.x)*len/max(a1.z,1e-3);float cap=sqrt(clamp(1.-pow(1.-min(e*.5,1.),2.),0.,1.));
  float z=dot(P-uCam,uFwd);vec4 cp=uVP*vec4(P,1);vec4 c0=uVP*vec4(0,0,0,1);vec2 sd=(cp.xy/max(cp.w,.05)-c0.xy/c0.w)*vec2(uAsp,1.);
@@ -325,7 +327,7 @@ void main(){float s=mix(a2.x,a2.y,aU.x);vec3 P=path(s),Q=path(s+.004);vec3 T=nor
  vec3 N=B*cos(aU.y)+U*sin(aU.y);vW=P+N*w;vN=N;vTn=T;vA=vec4(s*abs(a1.y)*a0.x,a1.w,a2.z,a2.w);
  gl_Position=len<.02?vec4(2,2,2,1):uVP*vec4(vW,1);}`;
 GLSL.arcFS = GLSL.common + `
-in vec3 vN,vTn,vW;in vec4 vA;out vec4 o;uniform vec3 uCam,uFwd;uniform float uT,uCu;
+in vec3 vN,vTn,vW;in vec4 vA;out vec4 o;uniform vec3 uCam,uFwd;uniform float uT,uCu,uBz;
 void main(){vec3 N=normalize(vN),T=normalize(vTn),V=normalize(uCam-vW);
  float u=vA.x,sd=vA.y*31.;float z=dot(vW-uCam,uFwd);
  float m=vn1(u*3.1+sd)*.55+vn1(u*11.+sd*2.)*.30+vn1(u*37.+sd*3.+atan(N.y,N.x)*2.)*.35;
@@ -341,6 +343,7 @@ void main(){vec3 N=normalize(vN),T=normalize(vTn),V=normalize(uCam-vW);
  c+=vec3(1.,.9,.95)*vA.w*(.6+m*1.6);
  float rim=pow(1.-abs(dot(N,V)),2.);c+=vec3(.30,.20,.42)*rim*.35;
  c=mix(vec3(.10,.065,.20),c,exp(-max(z-9.,0.)*.075*(1.-uCu*.8)));
+ if(uBz>.5){float l=dot(c,vec3(.3,.5,.2)),w=smoothstep(.62,.86,vn1(u*41.+sd)*.6+vn1(u*9.+sd*3.)*.4+(u<1.?0.:0.));l=l/(1.+l*.9);c=l*vec3(1.06,.54,.74)*(.55+.9*m)*1.25+vec3(.95,.85,1.02)*w*.9;c*=vA.z*1.25;}
  o=vec4(c,z);}`;
 
 // ---------- 加亮層：網格線、電光、光斑（自己跟深度比）----------
@@ -359,13 +362,13 @@ void main(){vec4 A=uVP*vec4(a0.xyz,1),B=uVP*vec4(a1.xyz,1);
  vA=vec4(aU.x,aU.y,a0.w,length(a1.xyz-a0.xyz));vZ=vec2(P.w,g*(a1.w<0.?.42:1.));
  vC=a0.w>.90?vec3(1.,.20,.22)*1.1:mix(vec3(.62,.56,1.),vec3(1.,.94,1.05),fract(a0.w*17.));}`;
 GLSL.lineFS = GLSL.common + `
-in vec4 vA;in vec3 vC;in vec2 vZ;out vec4 o;uniform sampler2D uScene;uniform vec2 uPx;uniform float uT;
+in vec4 vA;in vec3 vC;in vec2 vZ;out vec4 o;uniform sampler2D uScene;uniform vec2 uPx;uniform float uT,uTn,uLk;
 void main(){float zs=textureLod(uScene,gl_FragCoord.xy*uPx,0.).a;if(vZ.x>zs)discard;
  float e=1.-abs(vA.y);float a=smoothstep(0.,.55,e);
  float u=vA.x*vA.w;float n=vn1(u*2.6+vA.z*97.),n2=vn1(u*13.+vA.z*31.);
  float dash=smoothstep(.34,.50,n)*(.35+.65*smoothstep(.3,.6,n2));float hot=smoothstep(.72,.95,vn1(u*5.+vA.z*211.+floor(uT*3.)*.37));
  float end=smoothstep(0.,.04,vA.x)*smoothstep(1.,.96,vA.x);
- o=vec4(vC*a*(dash*.13+hot*.50)*end*vZ.y,0);}`;
+ vec3 cc=mix(vC,vC.r>vC.b*1.4?vC*1.3:vec3(.80,.72,1.25)*max(vC.r,max(vC.g,vC.b)),uTn);o=vec4(cc*a*(dash*.13+hot*.50+uTn*.022)*(1.+.8*uTn)*uLk*end*vZ.y,0);}`;
 
 GLSL.sparkVS = GLSL.common + `
 layout(location=0) in vec2 aU;layout(location=1) in vec4 a0;layout(location=2) in vec4 a1;layout(location=3) in vec4 a2;
@@ -403,7 +406,7 @@ in vec2 vU;in vec4 vA;in vec4 vC;out vec4 o;uniform sampler2D uScene;uniform vec
 void main(){float zs=textureLod(uScene,gl_FragCoord.xy*uPx,0.).a;float vis=smoothstep(-.05,.25,zs-vA.z);if(vis<=0.)discard;
  float r=length(vU);float a;vec3 c=vC.rgb;
  if(vA.x<.5){a=exp(-r*r*5.)*smoothstep(1.,.7,r);}                                   // 塵
- else if(vA.x<1.5){float d=smoothstep(1.,.86,r);a=d*(.05+.55*smoothstep(.55,.90,r));c=mix(c,c*vec3(1.25,.92,.86),smoothstep(.0,.8,vU.x));} // 失焦光圈
+ else if(vA.x<1.5){float d=smoothstep(1.,.86,r);a=d*(.05+vA.y*.5+.55*smoothstep(.55,.90,r));c=mix(c,c*vec3(1.25,.92,.86),smoothstep(.0,.8,vU.x));} // 失焦光圈
  else if(vA.x<2.5){vec2 p=vU+(vec2(vn3(vec3(vU*1.7,vA.y*50.)),vn3(vec3(vU*1.7,vA.y*50.+9.)))-.5)*.30;            // 失焦碎晶：軟邊、形狀不規則
   float q=length(p),n=vn3(vec3(vU*1.6,vA.y*31.));a=smoothstep(.92,.42,q)*(.45+.9*n)*smoothstep(1.,.85,r);}
  else{float an=atan(vU.y,vU.x);float n=.86+.28*vn3(vec3(cos(an)*3.3+7.,sin(an)*3.3+7.,vA.y));float q=r/n;c=c*smoothstep(.36,.22,q)*7.+vec3(1.,.70,.78)*exp(-q*q*11.)*.75*smoothstep(1.,.6,r);o=vec4(c*vC.a,0);return;} // 爆炸中間的光
@@ -411,8 +414,8 @@ void main(){float zs=textureLod(uScene,gl_FragCoord.xy*uPx,0.).a;float vis=smoot
 
 // ---------- 後製 ----------
 GLSL.dof = GLSL.common + `
-in vec2 uv;out vec4 o;uniform sampler2D uScene;uniform vec2 uPx;uniform float uFocus,uK,uMax;uniform int uN;
-float coc(float z){return clamp((abs(z-uFocus)/z-.13)*uK,0.,uMax);}
+in vec2 uv;out vec4 o;uniform sampler2D uScene;uniform vec2 uPx;uniform float uFocus,uK,uMax,uDef,uDz;uniform int uN;
+float coc(float z){return clamp(max(abs(z-uFocus)/z-uDz,0.)*uK+uDef,0.,uMax);}
 void main(){vec4 c=texture(uScene,uv);float cc=coc(c.a);float rot=6.2832*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
  vec3 acc=min(c.rgb,vec3(9.));float W=1.,near=0.;
  for(int i=0;i<uN;i++){float f=sqrt((float(i)+.5)/float(uN));float r=f*uMax;float a=float(i)*2.39996+rot;vec2 d=vec2(cos(a),sin(a))*r;

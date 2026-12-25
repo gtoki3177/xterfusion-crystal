@@ -30,12 +30,12 @@
 
   // 這一格的鏡頭：自由視角和原片運鏡照 fw 混合
   let white = 0; // 炸完的白光退掉
-  const turn = Math.PI * 2, blend = (a, b, k) => { const o = {}; for (const n of ['yaw', 'pitch', 'dist', 'x', 'y', 'roll', 'look']) o[n] = (a[n] || 0) + ((b[n] || 0) - (a[n] || 0)) * k; o.f = 1 + ((b.f || 1) - 1) * k; for (const n of ['warm', 'white', 'hot', 'disc', 'glow', 'pale', 'top', 'cu', 'crisp', 'pr', 'rot']) o[n] = (b[n] || 0) * k; o.shot = b.shot; o.st = b.st; o.k = b.k; o.arcs = 1 + ((b.arcs === undefined ? 1 : b.arcs) - 1) * k; return o; };
+  const turn = Math.PI * 2, blend = (a, b, k) => { const o = {}; for (const n of ['yaw', 'pitch', 'dist', 'x', 'y', 'roll', 'look']) o[n] = (a[n] || 0) + ((b[n] || 0) - (a[n] || 0)) * k; o.f = 1 + ((b.f || 1) - 1) * k; for (const n of ['def', 'warm', 'white', 'hot', 'disc', 'glow', 'pale', 'top', 'cu', 'crisp', 'pr', 'rot']) o[n] = (b[n] || 0) * k; o.shot = b.shot; o.st = b.st; o.k = b.k; o.arcs = 1 + ((b.arcs === undefined ? 1 : b.arcs) - 1) * k; return o; };
   function view(dt) {
     if (end) { const c = end.boomed ? Film.boom(end.p) : Film.run(end.p); if (aspect() < 1) c.dist *= 1 + (1 - aspect()) * .45 * (end.boomed ? 1.6 : 1); if (end.boomed) return { cam: c, boom: c.e }; c.yaw += end.yaw; end.w = Math.min(1, end.w + dt / 1.1); const e = Crystal.sm(0, 1, end.w); const m = blend(end.from, c, e); return { cam: m, look: m.look }; }
     fw += ((film && st.g < .999 ? 1 : 0) - fw) * (1 - Math.exp(-dt * 7)); if (st.g >= .999) fw = 0; const f = stage(st.g, cam); if (fw < .003) { f.cam.white = white *= Math.exp(-dt * 7); return f; }
-    const s = Film.grow(st.g); if (aspect() < 1) { s.dist *= 1 + (1 - aspect()) * .5; s.x *= .5; } if (fw > .997) { s.white = white *= Math.exp(-dt * 7); return { cam: s, look: s.look || 0 }; }
-    s.yaw += Math.round((f.cam.yaw - s.yaw) / turn) * turn; f.cam.look = f.look; const m = blend(f.cam, s, fw); return { cam: m, look: m.look };
+    const s = Film.grow(st.g); if (aspect() < 1) { s.dist *= 1 + (1 - aspect()) * .5; s.x *= .5; } if (fw > .997) { s.white = white *= Math.exp(-dt * 7); return { cam: s, look: s.look || 0, fw: 1 }; }
+    s.yaw += Math.round((f.cam.yaw - s.yaw) / turn) * turn; f.cam.look = f.look; const m = blend(f.cam, s, fw); return { cam: m, look: m.look, fw };
   }
 
   // ---- X / O ----
@@ -83,15 +83,19 @@
   const swap = (b, on) => { b.querySelector('[data-a]').toggleAttribute('hidden', on); b.querySelector('[data-b]').toggleAttribute('hidden', !on); };
 
   // ---- 最後：接原曲一路加速，鏡頭越轉越快越近，炸開，再重新長 ----
-  let end = null;
+  let end = null, mvAt = 0;
+  const again = () => { if (performance.now() - mvAt < 1500) return; replay(); }; // 前 1.5 秒不收，免得還在狂按的手直接跳掉
+  function replay() { Mv.hide(); film = !calm; Object.assign(want, base()); Object.assign(cam, want); st.idle = 0; last = performance.now(); regrow(Film.LEAD); }
+  $('again').addEventListener('click', again);
   function finale(gap, tail) { // 按得越快，從加速段越後面接進去；從某一下 X 的位置開始，剛好疊在使用者按的這一下
     const X = SONG.run.filter(r => r[1] === 'x').map(r => r[0]); let i = 0; while (i < 16 && X[i + 1] - X[i] > gap + .004) i++; const at = tail ? SONG.phrases[13].o[1] : X[i], song = Drums.play(at, SONG.done);
-    end = { p: at, was: at + .02, clock: at, song, yaw: cam.yaw - Film.run(at).yaw, from: Object.assign({}, cam), w: 0, boomed: false }; $('beat').classList.remove('show');
+    end = { p: at, was: at + .02, clock: at, song, yaw: cam.yaw - Film.run(at).yaw, from: Object.assign({}, cam), w: 0, boomed: false }; Mv.cue(at); $('beat').classList.remove('show');
   }
   function runEnd(dt) {
     if (!end) return; end.clock += dt; const p = end.song && Drums.playing ? Drums.pos() : end.clock; end.p = Math.max(end.p, p); if (end.song && Math.abs(end.clock - end.p) > .25) end.clock = end.p;
     if (!end.boomed) { for (const [t, k] of SONG.run) if (t > end.was && t <= end.p) k === 'x' ? R.hitX() : R.hitO(); if (end.p >= SONG.boom) end.boomed = true; }
-    end.was = end.p; if (end.p >= SONG.done) { end = null; Object.assign(want, base()); Object.assign(cam, want); st.idle = 0; white = 1; regrow(); }
+    Mv.sync(end.p);
+    end.was = end.p; if (end.p >= SONG.done) { end = null; Object.assign(want, base()); Object.assign(cam, want); st.idle = 0; white = 1; st.g = 0; if (Mv.show(Drums.muted)) { white = 0; mvAt = performance.now(); setTimeout(() => { if (Mv.on) Mv.ask(); }, 1500); } else { Mv.hide(); replay(); } }
   }
 
   // ---- 生長 ----
@@ -99,7 +103,7 @@
   let grow = null, join = false; // grow：正在跟著音樂長；join：等音樂載好就接進來
   let skip = 0; // 跳過生長：剩下的用 .7 秒快轉長完
   const setGrow = r => { if (r) skip = 0; $('grow').title = r ? '暫停' : '生長（空白鍵）'; if (!r) { if (grow) Drums.stop(); grow = null; join = false; } st.growing = r; swap($('grow'), !!r); };
-  function regrow(from = .6) { st.g = from; fw = film ? 1 : 0; draw(); setGrow(1 / 16.5); join = true; } // 第一次從 0 長（原片 0:59 到 1:15.5），之後都從 60% 接著長
+  function regrow(from = .6) { st.g = from; fw = film ? 1 : 0; draw(); setGrow(1 / 16.5); join = true; } // 第一次和看完原片之後從 0 長；按鈕重長從 60% 接著長
   let touched = 0; function wake() { touched = touched || performance.now(); Drums.init(); if (st.growing && !grow) join = true; } // 瀏覽器要使用者先動一下才能出聲：第一次碰頁面就從現在長到的地方接上音樂
   sl.addEventListener('input', () => { end = null; setGrow(0); skip = 0; Drums.stop(); st.g = sl.value / 1000; film = false; draw(); });
   const skipGrow = () => { setGrow(0); film = false; skip = Math.max(.01, 1 - st.g) / .7; };
@@ -128,6 +132,7 @@
   })();
 
   addEventListener('keydown', e => {
+    if (Mv.on) { if (e.ctrlKey || e.metaKey || e.altKey || /^(F\d+|Tab|Shift|Control|Alt|Meta|Escape)$/.test(e.key)) return; e.preventDefault(); if (!e.repeat) again(); return; }
     wake(); if (!open) return;
     if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return; const k = e.key.toLowerCase(), code = e.code;
     if (code === 'Space' && st.growing && !(e.target.closest && e.target.closest('button'))) { e.preventDefault(); if (!e.repeat) skipGrow(); return; }
@@ -149,7 +154,7 @@
   // ---- 迴圈 ----
   let last = 0, T = 0, acc = 0, cnt = 0, floor = 0, mN = 0, mT = 0;
   function loop(ms) {
-    if (stopped) return; requestAnimationFrame(loop); const raw = (ms - last) / 1000; last = ms; const dt = clamp(raw, 0, .05); T += dt; st.idle += dt;
+    if (stopped) return; requestAnimationFrame(loop); if (Mv.on) { last = ms; return; } const raw = (ms - last) / 1000; last = ms; const dt = clamp(raw, 0, .05); T += dt; st.idle += dt;
     runEnd(dt); runLazy();
     st.pg = st.g; if (skip) { st.g = Math.min(1, st.g + skip * dt); if (st.g >= 1) skip = 0; draw(); }
     if (st.growing) {
@@ -159,7 +164,7 @@
     if (st.spin && !pts.size && st.idle > 1.6) want.yaw += .11 * dt * Math.min(1, (st.idle - 1.6) / 1.5);
     const e = 1 - Math.exp(-dt * 11); cam.yaw += (want.yaw - cam.yaw) * e; cam.pitch += (want.pitch - cam.pitch) * e; cam.dist += (want.dist - cam.dist) * e;
     shift += ((st.bare ? 0 : clamp(document.querySelector('footer').offsetHeight / innerHeight * .62, 0, .34)) - shift) * (1 - Math.exp(-dt * 6));
-    R.frame(Object.assign({ t: T, dt, g: Math.max(0, st.g), pg: Math.max(0, st.pg), shift: end ? shift * .4 : shift, calm, lite: st.lite }, view(dt)));
+    R.frame(Object.assign({ t: T, dt, g: st.g, pg: st.pg, shift: end ? shift * .4 : shift, calm, lite: st.lite }, view(dt)));
     if (meter) { mN++; mT += raw; if (mT > .5) { const f = R.info(); $('fps').textContent = Math.round(mN / mT) + ' fps，' + f.W + '×' + f.H; mN = mT = 0; } }
     // 跟不上就降解析度，跟得上再慢慢加回去
     if (T > 1.5 && raw > 0 && raw < .4) { acc += raw; cnt++; if (cnt >= 45) { const a = acc / cnt; acc = cnt = 0; if (a > .0215) { if (R.scale > .5) { floor = R.scale; R.scale = Math.max(.5, R.scale * (a > .034 ? .72 : .86)); } else st.lite = true; } else if (a < .0125 && R.scale < 1) { const n = Math.min(1, R.scale * 1.08); if (!floor || n < floor * .97) R.scale = n; } } }
@@ -167,6 +172,7 @@
   const fail = t => { gate.hidden = true; msg.hidden = false; msg.textContent = t; };
   requestAnimationFrame(() => setTimeout(() => {
     try { R = createRenderer(cv); } catch (e) { console.error(e); }
+    Mv.load(replay); // 趁載入畫面還在先備好，之後才不會頓一下
     if (!R) return fail('這個瀏覽器開不了 WebGL2，畫不出音晶。換新版的 Chrome 或 Edge 試試。');
     shift = clamp(document.querySelector('footer').offsetHeight / innerHeight * .62, 0, .34); R.frame({ t: 0, dt: 0, g: 1, pg: 1, shift: 0, calm, cam: Film.boom(SONG.boom + 1.6), boom: 1.6 }); /* 爆炸先畫一次，之後第一次炸才不會卡 */ last = performance.now(); window.xc = { R, st, cam, want, stage, finale, begin, get end() { return end; }, get film() { return film; }, stop: () => { stopped = true; } }; requestAnimationFrame(loop);
   }, 30));

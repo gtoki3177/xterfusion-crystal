@@ -12,12 +12,32 @@ const Crystal = (() => {
     axis: (ax, an) => { const n = V.norm(ax), s = Math.sin(an / 2); return [n[0] * s, n[1] * s, n[2] * s, Math.cos(an / 2)]; },
     mul: (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]],
     rot: (q, v) => { const u = [q[0], q[1], q[2]], a = V.cross(u, v), b = V.cross(u, [a[0] + q[3] * v[0], a[1] + q[3] * v[1], a[2] + q[3] * v[2]]); return [v[0] + 2 * b[0], v[1] + 2 * b[1], v[2] + 2 * b[2]]; },
+    basis: (x, y, z) => { const t = x[0] + y[1] + z[2]; let q; if (t > 0) { const s = Math.sqrt(t + 1) * 2; q = [(y[2] - z[1]) / s, (z[0] - x[2]) / s, (x[1] - y[0]) / s, s / 4]; } else if (x[0] > y[1] && x[0] > z[2]) { const s = Math.sqrt(1 + x[0] - y[1] - z[2]) * 2; q = [s / 4, (y[0] + x[1]) / s, (z[0] + x[2]) / s, (y[2] - z[1]) / s]; } else if (y[1] > z[2]) { const s = Math.sqrt(1 + y[1] - x[0] - z[2]) * 2; q = [(y[0] + x[1]) / s, s / 4, (z[1] + y[2]) / s, (z[0] - x[2]) / s]; } else { const s = Math.sqrt(1 + z[2] - x[0] - y[1]) * 2; q = [(z[0] + x[2]) / s, (z[1] + y[2]) / s, s / 4, (x[1] - y[0]) / s]; } return q; },
+    lerp: (a, b, k) => { const s = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0 ? -1 : 1, q = a.map((v, i) => v * (1 - k) + b[i] * s * k), l = Math.hypot(...q); return q.map(v => v / l); },
     fromY: (d, tw) => { d = V.norm(d); const c = d[1]; let q; if (c < -.9999) q = [1, 0, 0, 0]; else { const x = V.cross([0, 1, 0], d); q = [x[0], x[1], x[2], 1 + c]; const l = Math.hypot(...q); q = q.map(v => v / l); } return Q.mul(q, Q.axis([0, 1, 0], tw || 0)); }
   };
   const sm = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
 
   // ---- 12 種碎片原型：平面切出大形，再用球挖出貝殼狀斷口 ----
   const LAYERS = 12;
+  // 聚合鏡頭裡那幾塊大的：照原片的輪廓（逆時針，中心在原點，半高 1），往前後兩面斜切
+  const CUTS = [
+    [[-.38, 1], [-.62, .66], [-1, -.5], [-.68, -.78], [.27, -.99], [1.02, -.44], [.7, .3], [.2, .8]],
+    [[.57, 1.01], [-.33, .36], [-.61, -.37], [-.44, -.79], [-.03, -1], [.22, -.86], [.61, .18]],
+    [[.63, 1.03], [-.45, .40], [-.59, -.96], [.05, -.60], [.66, .2]],
+    [[-.13, 1], [-.25, .3], [-.05, -1.02], [.28, 0], [.35, .41]],
+    [[-.64, .69], [-.39, -1], [.57, -.39], [.7, .47], [.43, 1]],
+    [[.12, 1], [-.22, .75], [-.36, .25], [-.12, -1], [.28, .0], [.34, .55]],
+    [[0, 1], [-.62, .6], [-.9, -.33], [-.15, -1], [.7, -.8], [.94, 0]],
+    [[-.88, .72], [-.72, 0], [0, -.8], [.8, -.76], [.88, .76]]
+  ];
+  function outline(k) {
+    const O = CUTS[k], r = rng(k * 331 + 7), P = [], S = [], n = O.length;
+    for (let i = 0; i < n; i++) { const a = O[i], b = O[(i + 1) % n], e = [a[1] - b[1], b[0] - a[0]], l = -Math.hypot(e[0], e[1]), x = e[0] / l, y = e[1] / l, d = x * a[0] + y * a[1]; for (const z of [.42 + r() * .5, -.42 - r() * .5]) { const m = Math.hypot(1, z); P.push([x / m, y / m, z / m, d / m]); } }
+    for (const z of [1, -1]) for (let q = 0; q < 2; q++) P.push([...V.norm([(q - .5) * .7 + (r() - .5) * .3, (r() - .5) * .5, z]), .27 + r() * .07]);
+    for (let q = 0; q < 5; q++) { const a = r() * 6.283, u = V.norm([Math.cos(a), Math.sin(a), (q & 1 ? 1 : -1) * (2.2 + r() * 2)]); let m = 9; for (const p of P) { const c = V.dot(p, u); if (c > .02) m = Math.min(m, p[3] / c); } const R = .5 + r() * .7, c = m + R - .03 - r() * .05; S.push([u[0] * c, u[1] * c, u[2] * c, R]); }
+    return { P, S };
+  }
   function proto(l) {
     const r = rng(l * 977 + 13), P = [], S = [];
     const add = (n, d) => P.push([...V.norm(n), d]);
@@ -92,5 +112,5 @@ const Crystal = (() => {
     const big = (core ? 1 + .75 * (1 - sm(.40, .47, g)) : 1); // 第一塊剛長的時候特別大，其他碎片聚過來時收回原本的尺寸
     return { big, p, on: core || (gi > 0 && g > .396), /* 第 2 鏡只有一塊，切鏡後其他塊才出現 */ w, grow, twist: tw * (part.d[3] || 0) * (.9 + (i % 3) * .4) * ((i & 1) ? 1 : -1) };
   }
-  return { CORE, cutW, rng, V, Q, sm, LAYERS, proto, forms, MAXN, pose, GROW };
+  return { CORE, cutW, rng, V, Q, sm, LAYERS, CUTS, outline, proto, forms, MAXN, pose, GROW };
 })();
