@@ -37,13 +37,16 @@ const Rhythm = (() => {
   // 懶人模式：隨便敲都照原曲的順序往下走。連著敲（兩下隔不到 .32 秒）就照原速一直走，停手就停；慢慢敲就一下走一個，不會比原速快
   const SEQ = P.flatMap((p, i) => ['x', 'o'].flatMap(k => p[k].map((t, n) => ({ kind: k, t, phrase: i, n, cut: k === 'o' ? p.cut[n] : undefined })))), HOLD = .32;
   const lazy = {
-    i: 0, last: -9, tapped: -9, roll: -9, queued: false,
-    reset() { lazy.i = 0; lazy.last = lazy.tapped = lazy.roll = -9; lazy.queued = false; },
-    tap(t) { if (t - lazy.tapped < HOLD) lazy.roll = t + HOLD; lazy.tapped = t; lazy.queued = true; },
+    i: 0, last: -9, tapped: -9, roll: -9, queued: false, late: 0, n: 0, far: 0, lost: 0,
+    reset() { lazy.i = 0; lazy.last = lazy.tapped = lazy.roll = -9; lazy.queued = false; lazy.late = lazy.n = lazy.far = lazy.lost = 0; },
+    due() { return lazy.last + SEQ[lazy.i].t - SEQ[lazy.i - 1].t; },
+    // 該響的時候手已經停了、之後才補按，就算晚；手沒停只是畫面卡住不算
+    tap(t) { if (lazy.i && lazy.i < SEQ.length && !lazy.queued && lazy.due() >= lazy.roll) lazy.late = Math.max(0, t - lazy.due()); if (t - lazy.tapped < HOLD) lazy.roll = t + HOLD; lazy.tapped = t; lazy.queued = true; },
     // 每一格問一次：該響的話回傳那一下，wait 是還要等幾秒才到準確的時間（提早一點點排進去，快的地方才不會忽快忽慢）
     next(t) {
-      if (lazy.i >= SEQ.length || !(lazy.queued || t < lazy.roll)) return null; const h = SEQ[lazy.i], due = lazy.i ? lazy.last + h.t - SEQ[lazy.i - 1].t : t, end = lazy.i === SEQ.length - 1; if (t < due - (end ? 0 : .025)) return null;
-      lazy.last = t - due < .05 ? due : t; lazy.queued = false; lazy.i++; return Object.assign({ wait: Math.max(0, due - t), end }, h);
+      if (lazy.i >= SEQ.length || !(lazy.queued || t < lazy.roll)) return null; const h = SEQ[lazy.i], due = lazy.i ? lazy.due() : t, end = lazy.i === SEQ.length - 1; if (t < due - (end ? 0 : .025)) return null;
+      lazy.last = t - due < .05 ? due : t; lazy.queued = false; lazy.i++; const e = lazy.late, off = e > PURE + EPS && e <= FAR + EPS; lazy.late = 0; if (e > FAR + EPS) { lazy.n = 0; lazy.lost++; } else lazy.n++; if (off) lazy.far++;
+      return Object.assign({ wait: Math.max(0, due - t), end, off, combo: lazy.n, grade: lazy.lost ? '' : lazy.far ? 'full' : 'pure' }, h);
     }
   };
   // 照譜打的判定。每一下跟「照你目前的拍子這一下該在哪」比：±50 毫秒內是 PURE，±100 毫秒內是 FAR，再外面或漏掉是 LOST（COMBO 斷掉）。

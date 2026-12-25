@@ -367,13 +367,13 @@ void main(){vec4 A=uVP*vec4(a0.xyz,1),B=uVP*vec4(a1.xyz,1);
  vA=vec4(aU.x,aU.y,a0.w,length(a1.xyz-a0.xyz));vZ=vec2(P.w,g*(a1.w<0.?.42:1.));
  vC=a0.w>.90?vec3(1.,.20,.22)*1.1:mix(vec3(.62,.56,1.),vec3(1.,.94,1.05),fract(a0.w*17.));}`;
 GLSL.lineFS = GLSL.common + `
-in vec4 vA;in vec3 vC;in vec2 vZ;out vec4 o;uniform sampler2D uScene;uniform vec2 uPx;uniform float uT,uTn,uLk;
+in vec4 vA;in vec3 vC;in vec2 vZ;out vec4 o;uniform sampler2D uScene;uniform vec2 uPx;uniform float uT,uTn,uLk;uniform vec3 uCam,uFwd;
 void main(){float zs=textureLod(uScene,gl_FragCoord.xy*uPx,0.).a;if(vZ.x>zs)discard;
  float e=1.-abs(vA.y);float a=smoothstep(0.,.55,e);
  float u=vA.x*vA.w;float n=vn1(u*2.6+vA.z*97.),n2=vn1(u*13.+vA.z*31.);
  float dash=smoothstep(.34,.50,n)*(.35+.65*smoothstep(.3,.6,n2));float hot=smoothstep(.72,.95,vn1(u*5.+vA.z*211.+floor(uT*3.)*.37));
  float end=smoothstep(0.,.04,vA.x)*smoothstep(1.,.96,vA.x);
- vec3 cc=mix(vC,vC.r>vC.b*1.4?vC*1.3:vec3(.80,.72,1.25)*max(vC.r,max(vC.g,vC.b)),uTn);o=vec4(cc*a*(dash*.13+hot*.50+uTn*.022)*(1.+.8*uTn)*uLk*end*vZ.y,0);}`;
+ vec3 cc=mix(vC,vC.r>vC.b*1.4?vC*1.3:vec3(.80,.72,1.25)*max(vC.r,max(vC.g,vC.b)),uTn);o=vec4(cc*a*(dash*.13+hot*.50+uTn*.022)*(1.+.8*uTn)*uLk*end*vZ.y*smoothstep(.8,3.5,vZ.x+dot(uCam,uFwd)),0);}`;
 
 GLSL.sparkVS = GLSL.common + `
 layout(location=0) in vec2 aU;layout(location=1) in vec4 a0;layout(location=2) in vec4 a1;layout(location=3) in vec4 a2;

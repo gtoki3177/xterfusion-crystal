@@ -58,12 +58,12 @@
   function setLazy(on) { lazy = on; L.reset(); Rhythm.reset(); Arc.combo(0); $('lazy').setAttribute('aria-pressed', on); $('lazy').blur(); document.body.classList.toggle('lazy', on); clearTimeout(hit.t); $('beat').classList.remove('show'); }
   function tap(k, e) {
     if (!lazy) return hit(k, e); wake(); if (end) return; if (st.growing) { Drums.hit('x'); show('x'); return; } // 還在長的時候先不往下走，長完才從第 1 句開始
-    L.tap(performance.now() / 1000); runLazy();
+    L.tap(when(e)); runLazy();
   }
   function runLazy() {
     if (!lazy || end || st.growing) return; const h = L.next(performance.now() / 1000); if (!h) return;
-    Drums.hit(h.kind, h.cut, h.wait); show(h.kind); line(h.phrase); mark(h.kind, h.n); $('nth').textContent = '第 ' + (h.phrase + 1) + ' 句'; clearTimeout(hit.t); $('beat').classList.add('show'); Arc.combo(L.i);
-    if (h.end) { st.g = 1; film = false; draw(); L.reset(); finale(0, true, 'pure'); }
+    Drums.hit(h.kind, h.cut, h.wait); show(h.kind); line(h.phrase); mark(h.kind, h.n); $('nth').textContent = '第 ' + (h.phrase + 1) + ' 句'; clearTimeout(hit.t); $('beat').classList.add('show'); Arc.combo(h.combo); if (h.off) Arc.far(true, cells[h.kind][h.n]);
+    if (h.end) { st.g = 1; film = false; draw(); L.reset(); finale(0, true, h.grade); }
   }
   for (const k of ['x', 'o']) {
     const b = $(k); b.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); if (document.activeElement) document.activeElement.blur(); tap(k, e); });
