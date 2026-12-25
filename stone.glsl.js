@@ -54,7 +54,7 @@ void main(){
   for(int i=0;i<uBi*2+2;i++){float m=(p+t)*.5;if(up(ro+rd*m)<0.)t=m;else p=m;}t0=t;P=ro+rd*t;}
  vec4 H=ht(P.xz);vec3 N=cap?normalize(vec3(-H.g,1.,-H.b)):uPl[max(fi,0)].xyz;float edge=cap?0.:H.r-P.y; // 離斷面多遠
  float rim=9.;for(int i=0;i<uNP;i++)if(i!=fi||cap)rim=min(rim,uPl[i].w-dot(uPl[i].xyz,P));if(!cap)rim=min(rim,edge);
- vec3 bp=P*vec3(1.,.45,1.);if(!cap)N=normalize(N+(vec3(vn3(bp*5.),vn3(bp*5.+9.),vn3(bp*5.+21.))-.5)*.34+(vec3(vn3(P*31.),vn3(P*31.+9.),vn3(P*31.+21.))-.5)*.07);
+ vec3 bp=P*vec3(1.,.45,1.);if(!cap)N=normalize(N+(vec3(vn3(bp*5.),vn3(bp*5.+9.),vn3(bp*5.+21.))-.5)*.16+(vec3(vn3(P*31.),vn3(P*31.+9.),vn3(P*31.+21.))-.5)*.012);
  if(dot(N,rd)>-.03)N=normalize(N-rd*(dot(N,rd)+.06));float ci=clamp(-dot(N,rd),0.,1.),F=.045+.955*pow(1.-ci,5.);
  // ---- 裡面 ----
  vec3 T=refract(rd,N,1./1.36);float te=99.;int ei=0;for(int i=0;i<uNP;i++){float a=dot(uPl[i].xyz,T);if(a>1e-5){float t=(uPl[i].w-dot(uPl[i].xyz,P))/a;if(t<te){te=t;ei=i;}}}te=min(te,1.9);
@@ -70,11 +70,12 @@ void main(){
   e+=vec3(.050,.027,.205)*(.40+.5*c)*(.55+.45*dep)*mix(1.,1.15,uTwo)+vec3(.40,.33,.78)*c*mix(.10,.17,uTwo)*(.35+.65*dep);
   e+=vec3(1.,.28,.42)*smoothstep(.60,.72,nz(q*.9+.53))*halo*uKey.w*.8*(1.-uTwo);
   float dn=mix(.9,1.1,uTwo)+mix(6.5,5.,uTwo)*c;vec3 a=exp(-dn*dt*vec3(1.05,1.18,.80));acc+=thr*(1.-a)*e;thr*=a;}
- {vec3 fc=facets(P*mix(vec3(.8),vec3(1.15,.6,1.),uTwo)+T*(cap?.22:.30)+vec3(0,uBase+.3,0),T);acc*=mix(1.,cap?mix(.35,1.9,fc.x*fc.x):mix(.55,1.25,fc.x),cap?.9:.30*smoothstep(.50,.62,nz(P*.9+.2)));
+ {vec3 fc=facets(P*mix(vec3(.8),vec3(1.15,.6,1.),uTwo)+T*(cap?.22:.30)+vec3(0,uBase+.3,0),T);acc*=mix(1.,cap?mix(.35,1.9,fc.x*fc.x):mix(.42,1.35,fc.x),cap?.9:mix(.62,.40,uTwo)*smoothstep(.44,.56,nz(P*.9+.2)));
   vec3 a=P+T*.10,w=(vec3(nz(a*1.7),nz(a*1.7+.37),nz(a*1.7+.71))-.5);vec3 r=a+w*.07-ap;float rl=length(r);vec3 an=r/rl;
   float f1=nz(vec3(an.xz*2.1,rl*.75)+.31)*.40+nf(vec3(an.xz*4.6,rl*1.1)+.11)*.32+nf(vec3(an.xz*8.5,rl*1.5)+.57)*.20+nf(vec3(an.xz*17.,rl*2.6)+.17)*.08;
   float f2=nz(a*vec3(1.15,.62,1.15)+w*.25+.1)*.42+nf(a*vec3(2.6,1.0,2.6)+w*.3)*.30+nf(a*vec3(6.1,2.1,6.1)+.4)*.18+nf(a*vec3(13.,4.5,13.)+.4)*.10;
-  float f=smoothstep(.36,.64,mix(f1,f2,cap?.7:mix(.35,.9,uTwo))),fb=smoothstep(.40,.60,nz(a*vec3(.55,.33,.55)+w*.15+.63));f=f*.6+fb*.55;vec2 ld=(P.xy-K.xy)*mix(vec2(1.5,.75),vec2(1.6,.55),uTwo);acc*=mix(1.,mix(.18,1.7,f)*mix(mix(.34,1.15,exp(-dot(ld,ld)*1.5)),1.,cap?.6:0.),cap?.6:1.);}
+  if(!cap){vec3 r2=a-ap;float l2=length(r2);vec2 sv=r2.xz/l2+vec2(r2.x*.25,0.);f1=nz(vec3(sv*1.5,l2*.42)+.31)*.38+nf(vec3(sv*3.6,l2*.70)+.11)*.30+nf(vec3(sv*8.,l2*1.1)+.57)*.20+nf(vec3(sv*17.,l2*1.7)+.17)*.12;}
+  float f=smoothstep(cap?.36:.40,cap?.64:.60,mix(f1,f2,cap?.7:mix(.18,.12,uTwo))),fb=smoothstep(.40,.60,nz(a*vec3(.55,.33,.55)+w*.15+.63));f=f*.6+fb*.55;vec2 ld=(P.xy-K.xy)*mix(vec2(1.5,.75),vec2(1.6,.55),uTwo);acc*=mix(1.,mix(cap?.18:mix(.18,.62,uTwo),cap?1.7:mix(1.7,1.45,uTwo),f)*mix(mix(mix(.17,.62,uTwo),1.25,exp(-dot(ld,ld)*1.5)),1.,cap?.6:0.),cap?.6:1.);}
  // ---- 另一邊的面 ----
  {q=P+T*tx;vec3 fc=facets(q*mix(1.,.6,uTwo)+vec3(0,uBase,0),T);vec3 M;if(out2){vec4 h=ht(q.xz);M=-normalize(vec3(-h.g,1.,-h.b));}else M=-uPl[ei].xyz;M=normalize(M+(vec3(fc.x,fc.z,fract(fc.x*7.7))-.5)*1.05);if(dot(M,T)>0.)M=-M;
   vec3 o1=refract(T,M,1.36);bool tir=dot(o1,o1)<.01;vec3 R1=reflect(T,M);vec3 k=q-K;float near=exp(-dot(k,k)*3.2)*uKey.w;
@@ -93,7 +94,7 @@ void main(){
   float pt=step(1.-.30*dense,h)*smoothstep(.55,.12,length(f));c+=vec3(.94,.92,1.16)*pt*(.25+3.4*tw)*mix(1.5,1.05,uTwo);
   if(cap&&uTwo>0.)c+=vec3(.42,.36,.80)*band*uTwo*(.05+.55*pow(nf(P*9.),2.)+.5*step(.72,h13(floor(P*330.))));
   c+=vec3(.85,.84,1.15)*exp(-abs(re)*130.)*smoothstep(.50,.70,nf(P*2.9+.6))*mix(cap?1.5:.5,.25,uTwo);}
- {float l=dot(c,vec3(.3,.5,.2)),pk=max(0.,c.r-c.g*1.55)*.8;l=.86*pow(l,1.42)*(l>1.?pow(l,-.42):1.);{float w=cap?(1.-uTwo)*.8*exp(-max(rim,0.)*9.):1.,tx2=smoothstep(.34,.66,nz(P*1.1+.4)*.45+nf(P*vec3(4.,1.6,4.))*.33+nf(P*vec3(11.,4.,11.)+.3)*.22);l=l*mix(1.,mix(1.05,1.05,uTwo),w)+(.012+.115*tx2*tx2)*w*mix(1.,.62,uTwo);}l=l<.40?l:.40+(l-.40)/(1.+(l-.40)*1.15);c=ramp(l)+vec3(.9,.12,.25)*pk;} c*=1.+(gr-.5)*.07;
+ {float l=dot(c,vec3(.3,.5,.2)),pk=max(0.,c.r-c.g*1.55)*.8;l=.86*pow(l,1.42)*(l>1.?pow(l,-.42):1.);{float w=cap?(1.-uTwo)*.8*exp(-max(rim,0.)*9.):1.,tx2=smoothstep(.34,.66,nz(P*1.1+.4)*.45+nf(P*vec3(4.,1.6,4.))*.33+nf(P*vec3(11.,4.,11.)+.3)*.22);l=l*mix(1.,mix(1.05,1.05,uTwo),w)+(.010+(cap?.115:.018)*tx2*tx2)*w*mix(1.,.62,uTwo);}l=l<.40?l:.40+(l-.40)/(1.+(l-.40)*1.15);c=ramp(l)+vec3(.9,.12,.25)*pk;} c*=1.+(gr-.5)*.07;
  // 斷面上像太陽照在水面的反光：反射方向落在幾塊很亮的光源裡就整片過曝，光源的邊是硬的；加在壓亮度之後才會刺眼，也才進得了泛光
  if(cap){float nk=exp(-dot(P-K,P-K)*5.);c*=mix(mix(vec3(.50,.44,.72),vec3(.66,.64,.80),nk),vec3(.85),uTwo);c*=mix(.45,1.45,smoothstep(.15,.95,dot(N,normalize(vec3(-.62,.55,.56)))));
   vec3 Ng=normalize(N+(vec3(nf(P*1.5),nf(P*1.5+.37),nf(P*1.5+.71))-.5)*mix(.42,.6,uTwo));vec3 Rg=reflect(rd,Ng);float w1=nz(Rg*.42+.31),w2=nf(Rg*.55+.17);
