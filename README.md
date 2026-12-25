@@ -1,4 +1,4 @@
-# Xterfusion 音晶
+# 音晶模擬器
 
 照 Arcaea「Xterfusion」MV 做的互動網頁：按 X、O 打節奏，看音晶生長、變形、加速、炸開。
 
