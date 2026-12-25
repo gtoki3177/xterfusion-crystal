@@ -131,7 +131,9 @@ void main(){vec2 p=((gl_FragCoord.xy-1.)/(uSize-2.))*2.-1.;
 // 生長的橫切面：平面加上起伏，切面往上走時起伏會跟著變。h>0 的部分還沒長出來
 GLSL.cutFn = `
 uniform int uOct;const vec4 RF=vec4(1.25,3.4,9.,23.),RA=vec4(.62,.20,.075,.022);
-float relief(vec3 p,vec3 n,float w,float s){vec3 q=p-n*dot(n,p)+n*w*.55+s*7.3;float r=0.;for(int k=0;k<uOct;k++)r+=(vn3(q*RF[k])-.5)*RA[k];vec3 e=p-n*dot(n,p);return r+(.30-1.05*min(dot(e,e),.9)+(vn3(e*4.+s*3.)-.5)*.26)*smoothstep(.30,-.20,w);}
+// 只由平面組成的起伏，斷面才會有稜有角
+float tw(vec3 q){vec3 a=abs(fract(vec3(dot(q,vec3(.71,.31,.63)),dot(q,vec3(-.42,.53,.74)),dot(q,vec3(.58,-.66,.48)))*.55)*2.-1.);return max(a.x,a.y)*.6+a.z*.4-.1;}
+float relief(vec3 p,vec3 n,float w,float s){vec3 q=p-n*dot(n,p)+n*w*.55+s*7.3;float r=0.;for(int k=0;k<uOct;k++)r+=(tw(q*RF[k]+float(k)*3.7)-.5)*RA[k];vec3 e=p-n*dot(n,p);return r+(.30-1.05*min(dot(e,e),.9)+(vn3(e*4.+s*3.)-.5)*.26)*smoothstep(.30,-.20,w);}
 float cutH(vec3 p,vec4 c,float s){return dot(c.xyz,p)-c.w-relief(p,c.xyz,c.w,s);}
 `;
 // 體積一：密度（r）、正在長的地方（g）。每次形狀改變時一層一層重畫
