@@ -109,6 +109,8 @@ const Crystal = (() => {
   const CORE = .40, LATE = { 2: 1, 4: 1, 6: 1, 8: 1, 9: 1, 11: 1, 12: 1 }, cutW = u => -.46 + .44 * Math.min(1, u / .46) + .52 * Math.min(1, Math.max(0, u - .46) / .46) + 1.10 * sm(.88, 1, u);
   const glide = x => { x = Math.min(1, Math.max(0, x)); const e = .16, v = 1 / (1 - e); return x < e ? v * x * x / (2 * e) : x > 1 - e ? 1 - v * (1 - x) * (1 - x) / (2 * e) : v * (x - e / 2); };
   const away = (i, g) => 1 - (LATE[i] ? glide((g - .52) / .455) : glide((g - .52) / .30)); // 還離多遠：1 散開，0 併好
-  function pose(part, i, g) { const k = away(i, g); return { p: part.p.map((v, j) => v + part.d[j] * k), on: g > .396 }; } // 第 2 鏡只有第一顆，切鏡後這些塊才出現。大小和形狀從頭到尾都不變
-  return { CORE, cutW, rng, V, Q, sm, LAYERS, CUTS, outline, proto, forms, MAXN, pose, away, GROW, DIR };
+  function pose(part, i, g) { const k = away(i, g); return { p: part.p.map((v, j) => v + part.d[j] * k), on: true }; } // 大小和形狀從頭到尾都不變
+  // 自由視角：每一小顆各自由下往上長出來，各自等速、快慢不同，CORE 之前全部長滿。回傳切面（法線、高度）和還剩多少在長
+  function sprout(i, g) { const h = n => { const s = Math.sin(i * 12.9898 + n * 78.233) * 43758.5453; return s - Math.floor(s); }, u = Math.min(1, Math.max(0, (g + .036) / (.33 + .10 * h(1)))), n = V.norm([(h(2) - .5) * .7, 1, (h(3) - .5) * .7]); return u < 1 ? { cut: [...n, -1.25 + 2.75 * u], grow: Math.max(.01, 1 - sm(.86, 1, u)) } : { cut: [0, 1, 0, 9], grow: 0 }; }
+  return { CORE, cutW, rng, V, Q, sm, LAYERS, CUTS, outline, proto, forms, MAXN, pose, sprout, away, GROW, DIR };
 })();

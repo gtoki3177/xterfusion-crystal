@@ -93,7 +93,13 @@ void main(){
   float pt=step(1.-.30*dense,h)*smoothstep(.55,.12,length(f));c+=vec3(.94,.92,1.16)*pt*(.25+3.4*tw)*mix(1.5,1.05,uTwo);
   if(cap&&uTwo>0.)c+=vec3(.42,.36,.80)*band*uTwo*(.05+.55*pow(nf(P*9.),2.)+.5*step(.72,h13(floor(P*330.))));
   c+=vec3(.85,.84,1.15)*exp(-abs(re)*130.)*smoothstep(.50,.70,nf(P*2.9+.6))*mix(cap?1.5:.5,.25,uTwo);}
- {float l=dot(c,vec3(.3,.5,.2)),pk=max(0.,c.r-c.g*1.55)*.8;l=.86*pow(l,1.42)*(l>1.?pow(l,-.42):1.);{float w=cap?(1.-uTwo)*.8*exp(-max(rim,0.)*9.):1.,tx2=smoothstep(.34,.66,nz(P*1.1+.4)*.45+nf(P*vec3(4.,1.6,4.))*.33+nf(P*vec3(11.,4.,11.)+.3)*.22);l=l*mix(1.,mix(1.05,1.05,uTwo),w)+(.012+.115*tx2*tx2)*w*mix(1.,.62,uTwo);}l=l<.40?l:.40+(l-.40)/(1.+(l-.40)*1.15);c=ramp(l)+vec3(.9,.12,.25)*pk;} c*=1.+(gr-.5)*.07;vec3 W=P*uSc+uOff;vec4 cp=uVP*vec4(W,1);gl_FragDepth=cp.z/cp.w*.5+.5;o=vec4(max(c,vec3(0)),dot(W-uCam,uFwd));}`;
+ {float l=dot(c,vec3(.3,.5,.2)),pk=max(0.,c.r-c.g*1.55)*.8;l=.86*pow(l,1.42)*(l>1.?pow(l,-.42):1.);{float w=cap?(1.-uTwo)*.8*exp(-max(rim,0.)*9.):1.,tx2=smoothstep(.34,.66,nz(P*1.1+.4)*.45+nf(P*vec3(4.,1.6,4.))*.33+nf(P*vec3(11.,4.,11.)+.3)*.22);l=l*mix(1.,mix(1.05,1.05,uTwo),w)+(.012+.115*tx2*tx2)*w*mix(1.,.62,uTwo);}l=l<.40?l:.40+(l-.40)/(1.+(l-.40)*1.15);c=ramp(l)+vec3(.9,.12,.25)*pk;} c*=1.+(gr-.5)*.07;
+ // 斷面上像太陽照在水面的反光：反射方向落在幾塊很亮的光源裡就整片過曝，光源的邊是硬的；加在壓亮度之後才會刺眼，也才進得了泛光
+ if(cap){float nk=exp(-dot(P-K,P-K)*5.);c*=mix(mix(vec3(.50,.44,.72),vec3(1.),nk),vec3(.85),uTwo);
+  vec3 Ng=normalize(N+(vec3(nf(P*1.5),nf(P*1.5+.37),nf(P*1.5+.71))-.5)*mix(.9,1.1,uTwo));vec3 Rg=reflect(rd,Ng);float w1=nz(Rg*.42+.31),w2=nf(Rg*.55+.17);
+  float s1=smoothstep(.65,.70,w1),s2=smoothstep(.75,.80,w2),rm=exp(-abs(rim)*26.)*smoothstep(.44,.60,nf(P*1.9+.6));
+  c+=vec3(1.,.98,1.10)*mix(4.*s1*(.35+nk)+7.*s2*(.5+.8*rm)+.6*nk*nk*nk,1.2*s1*rm+5.*s2*(.25+rm),uTwo);}
+ vec3 W=P*uSc+uOff;vec4 cp=uVP*vec4(W,1);gl_FragDepth=cp.z/cp.w*.5+.5;o=vec4(max(c,vec3(0)),dot(W-uCam,uFwd));}`;
 // 生長第 3 鏡：半秒的失焦大特寫，直接照畫面上的位置畫。座標是最後一格的，鏡頭移動和變清楚另外算
 GLSL.macroFS = GLSL.common + `
 in vec2 uv;out vec4 o;uniform float uK,uW,uT,uAsp;uniform vec2 uSf;

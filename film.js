@@ -32,7 +32,11 @@ const Film = (() => {
     let i = 0; while (i < D.length - 2 && t > D[i + 1][0]) i++; const k = Math.min(1, Math.max(0, (t - D[i][0]) / (D[i + 1][0] - D[i][0])));
     const p = sm(48.4, BOOM, t); return { rot: turn(t), yaw: spin(t), pitch: mix(.34, .02, sm(42.5, 46.5, t)) - .10 * sm(47, 49, t), dist: Math.exp((h => (2 * k * k * k - 3 * k * k + 1) * LD[i] + (k * k * k - 2 * k * k + k) * h * DM[i] + (3 * k * k - 2 * k * k * k) * LD[i + 1] + (k * k * k - k * k) * h * DM[i + 1])(D[i + 1][0] - D[i][0])), x: 0, y: 0, roll: .05 * Math.sin(t * 1.3), f: 1 + 3 * sm(BOOM - .55, BOOM - .15, t), arcs: .4 * (1 - sm(44, 47.5, t)), warm: 4 * p, disc: t > BOOM - .10 ? 1 : 0, hot: t > BOOM - .10 ? 0 : sm(48.8, BOOM, t) };
   }
-  // 炸開之後：先被震開，再慢 → 快 → 慢往光裡推，繞的角度跟著同一條曲線
-  function boom(t) { const e = t - BOOM, u = Math.min(1, Math.max(0, (e - .22) / (END - BOOM - .24))), n = u * u * u * (u * (6 * u - 15) + 10); return { yaw: .9 + e * .07 + .26 * n, pitch: .10 - .05 * e, dist: Math.exp(mix(Math.log(9.4 + .9 * (1 - Math.exp(-e * 5))), Math.log(4.2), n)), x: -.10, y: -.02, roll: .015 * e + .05 * n, f: 1, e }; }
+  // 炸開之後：照原片每一格量的（tools/boomflow.py）。先越退越慢，1.33 秒起往光裡衝到整片白；畫面一路逆時針越轉越快；光從左邊移到正中間
+  const curve = P => t => { let i = 0; while (i < P.length - 2 && t > P[i + 1][0]) i++; const s = n => { const a = P[Math.max(0, n - 1)], b = P[Math.min(P.length - 1, n + 1)]; return (b[1] - a[1]) / (b[0] - a[0]); }, [x, a] = P[i], [y, b] = P[i + 1], h = y - x, k = Math.min(1, Math.max(0, (t - x) / h)); return (2 * k * k * k - 3 * k * k + 1) * a + (k * k * k - 2 * k * k + k) * h * s(i) + (3 * k * k - 2 * k * k * k) * b + (k * k * k - k * k) * h * s(i + 1); };
+  const bx = curve([[0, -.39], [.03, -.29], [.065, -.247], [.13, -.185], [.26, -.17], [.36, -.13], [.46, -.105], [.6, -.09], [.8, -.062], [1, -.04], [1.2, -.023], [1.73, -.01]]), by = curve([[0, .036], [.03, -.04], [.097, -.13], [.2, -.06], [.26, 0], [.35, .06], [.5, .028], [.8, .025], [1.2, .017], [1.73, .01]]);
+  const push = curve([[1.31, 1], [1.364, .985], [1.397, .951], [1.431, .875], [1.464, .834], [1.497, .788], [1.531, .739], [1.564, .686], [1.597, .626], [1.631, .557], [1.664, .476], [1.697, .37], [1.731, .22]]);
+  const away = curve([[0, 6.6], [.1, 9.2], [.25, 11.3], [.5, 13.4], [.8, 15.2], [1.05, 16.4], [1.31, 17.2], [1.5, 17.4]]);
+  function boom(t) { const e = t - BOOM, r = Math.min(e, 1.33); return { yaw: .9 + e * .10, pitch: .06, dist: away(e) * (e > 1.31 ? push(e) : 1), x: bx(e), y: by(e), roll: -(.17 * r + .185 * r * r + .66 * (e - r)), f: 1, white: Math.pow(sm(1.63, 1.731, e), 2), e }; }
   return { grow, LEAD, run, boom, R0, BOOM, END, G0, G1, SHOTS };
 })();

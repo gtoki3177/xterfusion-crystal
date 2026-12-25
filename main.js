@@ -22,11 +22,8 @@
   const home = () => { const b = base(), turn = Math.PI * 2; b.yaw += Math.round((want.yaw - b.yaw) / turn) * turn; Object.assign(want, b); st.idle = 0; };
   cv.addEventListener('dblclick', home);
 
-  // 剛開始長的時候靠近一點、從略高的地方看著切面；碎片散開後退回原本的位置。使用者的轉動和縮放照樣疊在上面
-  const stage = (g, c) => {
-    const k = 1 - Crystal.sm(.37, .58, g), y = Math.min(.72, Crystal.cutW(Math.min(1, g / Crystal.CORE))) * 1.96;
-    return { look: k * (y * .70 - .02 + .36 * (1 - Crystal.sm(.24, .36, g))), cam: { yaw: c.yaw, pitch: clamp(c.pitch + k * .50, -1.45, 1.45), dist: c.dist + (Math.max(2.15, c.dist * .225) - c.dist) * k } };
-  };
+  // 剛開始長的時候從略高的地方看著切面，碎片併好後退回原本的角度。使用者的轉動和縮放照樣疊在上面
+  const stage = (g, c) => { const k = 1 - Crystal.sm(.37, .58, g); return { look: 0, cam: { yaw: c.yaw, pitch: clamp(c.pitch + k * .32, -1.45, 1.45), dist: c.dist } }; };
 
   // 這一格的鏡頭：自由視角和原片運鏡照 fw 混合
   let white = 0; // 炸完的白光退掉
@@ -65,8 +62,8 @@
   }
   function runLazy() {
     if (!lazy || end || st.growing) return; const h = L.next(performance.now() / 1000); if (!h) return;
-    Drums.hit(h.kind, h.cut, h.wait); show(h.kind); line(h.phrase); mark(h.kind, h.n); $('nth').textContent = '第 ' + (h.phrase + 1) + ' 句'; clearTimeout(hit.t); $('beat').classList.add('show');
-    if (h.end) { st.g = 1; film = false; draw(); L.reset(); finale(0, true); }
+    Drums.hit(h.kind, h.cut, h.wait); show(h.kind); line(h.phrase); mark(h.kind, h.n); $('nth').textContent = '第 ' + (h.phrase + 1) + ' 句'; clearTimeout(hit.t); $('beat').classList.add('show'); Arc.combo(L.i);
+    if (h.end) { st.g = 1; film = false; draw(); L.reset(); finale(0, true, 'pure'); }
   }
   for (const k of ['x', 'o']) {
     const b = $(k); b.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); if (document.activeElement) document.activeElement.blur(); tap(k, e); });

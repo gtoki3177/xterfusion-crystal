@@ -210,7 +210,7 @@ function createRenderer(canvas) {
     const fv = E < 0 && g < 1 ? (o.fw || 0) * (1 - sm(.985, 1, g)) : 0, sh = o.cam.shot, crv = fv > .003 && sh > 2, gat = crv && Gather.has(sh), tNow = Film.G0 + g * (Film.G1 - Film.G0), camQ = gat ? Q.basis(rt, up, [-fw[0], -fw[1], -fw[2]]) : null;
     // 音晶這一格的形狀。X 和 O 的脹縮是整顆一起縮放，體積貼圖只有換樣貌或生長時才要重烤
     S.g = g; if (g < .985) { S.pack = true; S.form = GROW; } const cells = S.pack, H0 = cells ? ceTex[0] : shTex[0], H1 = cells ? ceTex[1] : shTex[1], fo = forms[S.form], n = fo.parts.length, ot = S.oT, pop = ot > .6 ? 1 : ot < .034 ? .85 : 1 + .045 * Math.exp(-(ot - .034) * 14) * Math.cos((ot - .034) * 30), swell = pop * (1 + S.xs * .16) * (S.doneT < .5 ? 1 + .04 * Math.exp(-S.doneT * 9) : 1), list = [];
-    const ts = Film.G0 + g * (Film.G1 - Film.G0), melt = (o.fw || 0) > .5 ? 0 : Math.max(0, (ts - Stone.END) / .7), stone = E < 0 && ts < Stone.END + (melt ? .7 : 0) ? Stone.at(ts, o.fw || 0) : null; if (stone) stoneMap(stone, ts);
+    const ts = Film.G0 + g * (Film.G1 - Film.G0), melt = Math.min(1, Math.max(0, (.95 - (o.fw || 0)) / .9)), stone = E < 0 && ts < Stone.END && melt < 1 ? Stone.at(ts, 1) : null; /* 大石頭只有運鏡的特寫才畫；自由視角看到的是一群小顆，各自在長 */ if (stone) stoneMap(stone, ts);
     if (sh === 2 && fv > .5) { const m = ts - 6.6, e = 1 - Math.exp(-m * 3.6), w = .085 * Math.exp(-m * 5.6) + .003; gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, HH); use('macro'); u1('uK', o.cam.k); u1('uW', w); u1('uT', t); u1('uAsp', asp); u2('uSf', .175 * (1 - e) - .03, -.24 * (1 - e) + .04); fsq(); return; }
     const ry = Q.axis([0, 1, 0], o.cam.rot || 0), lk = crv && Gather.LOOK[sh];
     if (E < 0 && (!stone || melt)) fo.parts.forEach((pt, i) => {
@@ -219,7 +219,7 @@ function createRenderer(canvas) {
       if (gp) { // 照原片的路擺，形狀就是最後那一塊，只有移動、轉向和遠近
         const dz = d * Gather.deep[sh].z[i], pa = spot(gp[1] / 100, gp[2] / 100, dz), sa = 1.22 * gp[3] * 2 * dz / f / 100 / 1.98 / pt.s[1], qa = Q.mul(Q.mul(camQ, Q.axis([0, 0, 1], -gp[4] * Math.PI / 180)), Q.mul(Q.axis([0, 1, 0], pt.l < LAYERS ? face(pt) + .4 + .14 * (tNow - 12) : .12 * Math.sin(tNow * .5 + i)), pt.l < LAYERS ? pt.q : [0, 0, 0, 1]));
         const W = q0.on ? fv : 1; p = V.mix(p, pa, W); q = Q.lerp(q, qa, W); k = mix1(1, sa, W); }
-      const M = trs(p, q, pt.s.map(v => v * k)); list.push({ M, Mi: inv(M), cut: [0, 1, 0, 9], grow: 0, seed: 0, sc: Math.cbrt(pt.s[0] * pt.s[1] * pt.s[2]) * k, l: cells ? i : pt.l, m: Math.max(...pt.s) > .45 ? heroM : heroS, br: 1 + (b * .30 - 1) * w, fr: b * w });
+      const M = trs(p, q, pt.s.map(v => v * k)); const sp = Crystal.sprout(i, g); list.push({ M, Mi: inv(M), cut: sp.cut, grow: sp.grow, seed: i * .37, sc: Math.cbrt(pt.s[0] * pt.s[1] * pt.s[2]) * k, l: cells ? i : pt.l, m: Math.max(...pt.s) > .45 ? heroM : heroS, br: 1 + (b * .30 - 1) * w, fr: b * w });
     });
     if (list.length) bakeVolume(list, H0, (cells ? 'p' : '') + S.form + '/' + (g >= .98 ? 1 : g.toFixed(5)), o.cam.rot || 0);
     const sc = msaa > 1 ? F.ms.f : F.scene.f; const camU = () => { u3('uCam', eye); u3('uFwd', fw); um('uVP', VP); };

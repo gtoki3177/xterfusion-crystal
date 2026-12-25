@@ -496,9 +496,9 @@ GLSL.petVS = GLSL.common + `
 layout(location=0) in vec2 aU;layout(location=1) in vec4 i0;layout(location=2) in vec4 i1;layout(location=3) in vec4 i2;
 uniform mat4 uVP;uniform vec3 uCam,uFwd;uniform float uE;out vec2 vU_;out vec3 vN,vW;out float vK;
 // i0: 根部+出現時間  i1: 朝向+長  i2: 側向+寬；長度是負的代表枝條上的葉子
-void main(){float k=smoothstep(0.,.62,uE-i0.w);k=k*(1.6-.6*k);vec3 d=normalize(i1.xyz),s=normalize(i2.xyz-d*dot(i2.xyz,d)),n=cross(s,d);float L=abs(i1.w)*k,W=i2.w*k;float v=aU.y,u=aU.x;
+void main(){float k=smoothstep(0.,.62,uE-i0.w);k=k*(1.6-.6*k);vec3 d=normalize(i1.xyz),s=normalize(i2.xyz-d*dot(i2.xyz,d)),n=cross(s,d);float L=abs(i1.w)*k*1.6,W=i2.w*k*1.6;float v=aU.y,u=aU.x;
  float sh=pow(sin(3.1416*pow(clamp(v,.001,.999),.62)),.7);float cu=i1.w<0.?.25:.55;
- vec3 b=i0.xyz*mix(.35,1.,smoothstep(0.,.9,uE-i0.w+.25));
+ vec3 b=i0.xyz*1.6*mix(.35,1.,smoothstep(0.,.9,uE-i0.w+.25));
  vW=b+d*L*v+s*u*W*sh+n*(L*cu*(v*v-.35*v)-W*.45*(1.-u*u)*sh*.8);vN=normalize(n-d*cu*(2.*v-.35)+s*u*.9);vU_=aU;vK=fract(dot(i0.xyz,vec3(3.1,5.7,9.3)));if(i1.w<0.)vK+=2.;
  gl_Position=k<=0.?vec4(2,2,2,1):uVP*vec4(vW,1);}`;
 GLSL.petFS = GLSL.common + `
