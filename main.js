@@ -24,7 +24,7 @@
 
   // 剛開始長的時候靠近一點、從略高的地方看著切面；碎片散開後退回原本的位置。使用者的轉動和縮放照樣疊在上面
   const stage = (g, c) => {
-    const k = 1 - Crystal.sm(.37, .58, g), core = Crystal.forms[R.S.form].parts[0], y = Math.min(.72, Crystal.cutW(Math.min(1, g / Crystal.CORE))) * core.s[1] * 1.75;
+    const k = 1 - Crystal.sm(.37, .58, g), y = Math.min(.72, Crystal.cutW(Math.min(1, g / Crystal.CORE))) * 1.96;
     return { look: k * (y * .70 - .02 + .36 * (1 - Crystal.sm(.24, .36, g))), cam: { yaw: c.yaw, pitch: clamp(c.pitch + k * .50, -1.45, 1.45), dist: c.dist + (Math.max(2.15, c.dist * .225) - c.dist) * k } };
   };
 
@@ -89,7 +89,7 @@
   $('again').addEventListener('click', again);
   function finale(gap, tail) { // 按得越快，從加速段越後面接進去；從某一下 X 的位置開始，剛好疊在使用者按的這一下
     const X = SONG.run.filter(r => r[1] === 'x').map(r => r[0]); let i = 0; while (i < 16 && X[i + 1] - X[i] > gap + .004) i++; const at = tail ? SONG.phrases[13].o[1] : X[i], song = Drums.play(at, SONG.done);
-    end = { p: at, was: at + .02, clock: at, song, yaw: cam.yaw - Film.run(at).yaw, from: Object.assign({}, cam), w: 0, boomed: false }; Mv.cue(at); $('beat').classList.remove('show');
+    end = { p: at, was: at + .02, clock: at, song, yaw: cam.yaw - Film.run(at).yaw, from: Object.assign({}, cam), w: 0, boomed: false }; $('beat').classList.remove('show');
   }
   function runEnd(dt) {
     if (!end) return; end.clock += dt; const p = end.song && Drums.playing ? Drums.pos() : end.clock; end.p = Math.max(end.p, p); if (end.song && Math.abs(end.clock - end.p) > .25) end.clock = end.p;

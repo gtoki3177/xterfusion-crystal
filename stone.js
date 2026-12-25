@@ -18,11 +18,10 @@ const Stone = (() => {
   ];
   // 最亮的地方：[秒, 畫面 x, y, 亮度]
   const GLOW = [[-.52, 45, 118, .5], [-.3, 45, 100, .7], [.2, 44, 54, 1.4], [.9, 47, 48, 1.5], [1.6, 47, 45, 1.25], [2.3, 49, 47, .95], [3.0, 48, 53, 1.05], [3.2, 58, 74, .16], [4.7, 58, 80, .22], [6.2, 57, 86, .30]];
-  const lerpK = (K, t) => { let i = 0; while (i < K.length - 2 && t > K[i + 1][0]) i++; return [i, Math.min(1, Math.max(0, (t - K[i][0]) / (K[i + 1][0] - K[i][0])))]; };
   // 原片的鏡頭：第 1 鏡沿著石頭的軸往上走（石頭在畫面裡斜 28 度），第 2 鏡退遠一點
   function cam(t) {
     if (t < CUT) { const k = (t + .5) / 3.6; return { yaw: mix(-.05, .07, k), pitch: .16, dist: 2.4, roll: .49, x: -.10, y: .0, look: .217 * t }; }
-    const k = (t - CUT) / (END - CUT); return { yaw: mix(-.05, .06, k), pitch: .10, dist: 4.4, roll: .05, x: -.08, y: 0, look: 1.02 + .20 * k };
+    const k = (t - CUT) / (END - CUT); return { yaw: mix(-.05, .06, k), pitch: .10, dist: 4.4, roll: .05, x: -.08, y: 0, look: 1.02 + 1.18 * k };
   }
   function basis(c) { const cp = Math.cos(c.pitch), d = c.dist, eye = [Math.sin(c.yaw) * cp * d, Math.sin(c.pitch) * d + c.look, Math.cos(c.yaw) * cp * d], fw = V.norm([-eye[0], c.look - eye[1], -eye[2]]), r0 = V.norm(V.cross(fw, [0, 1, 0])), u0 = V.cross(r0, fw), C = Math.cos(c.roll || 0), S = Math.sin(c.roll || 0), rt = r0.map((v, k) => v * C + u0[k] * S); return { eye, fw, rt, up: V.cross(rt, fw) }; }
   function ray(c, u, v) { const b = basis(c), X = (u * .02 - 1 - (c.x || 0)) * TAN * ASP, Y = (1 - v * .02 - (c.y || 0)) * TAN; return [b.eye, b.fw.map((f, k) => f + b.rt[k] * X + b.up[k] * Y)]; }
@@ -33,16 +32,23 @@ const Stone = (() => {
     const P = []; for (let i = 0; i < pts.length; i += 2) { let p = onZ(c, pts[i], pts[i + 1], z === null ? ZF : z); if (z === null) for (let k = 0; k < 4; k++) p = onZ(c, pts[i], pts[i + 1], front(p[0])); if (!P.length || p[0] > P[P.length - 1][0] + .002) P.push(p); }
     const o = new Float32Array(N); let j = 0; for (let i = 0; i < N; i++) { const x = X0 + (X1 - X0) * i / (N - 1); while (j < P.length - 2 && x > P[j + 1][0]) j++; const a = P[j], b = P[j + 1]; o[i] = x < P[0][0] ? P[0][1] - (P[0][0] - x) * 2.2 : x > P[P.length - 1][0] ? P[P.length - 1][1] - (x - P[P.length - 1][0]) * 2.2 : mix(a[1], b[1], (x - a[0]) / (b[0] - a[0])); } o.lo = P[0][0]; o.hi = P[P.length - 1][0]; return o;
   }
-  const COL = KEY.map(([t, a, b]) => { const c = cam(t); return { a: column(a, c, ZR), b: column(b, c, null) }; }), KI = KEY.findIndex(k => k[0] > CUT);
-  const GP = GLOW.map(([t, u, v, k]) => [...onZ(cam(t), u, v, 0), k]);
+  const COL = KEY.map(([t, a, b]) => { const c = cam(t); return { a: column(a, c, ZR), b: column(b, c, null) }; });
+  // 石頭的形狀固定，整塊用同一個速度往上長（不邊長邊變形）。量到的點先扣掉上升的距離再平均，就是形狀
+  const X = n => X0 + (X1 - X0) * n / (N - 1), pick = (c, x) => { const f = Math.min(N - 1.001, Math.max(0, (x - X0) / (X1 - X0) * (N - 1))), i = Math.floor(f); return mix(c[i], c[i + 1], f - i); };
+  const UP = .42, FREE = .26, avg = a => a.reduce((x, y) => x + y) / a.length, M = 97; // 上升速度：照原片的鏡頭、自由視角（鏡頭不動，慢一點才不會長出畫面）
+  const FIT = [q => q > 0 && q < CUT, q => q > CUT].map(f => {
+    const I = KEY.map((k, i) => i).filter(i => f(KEY[i][0])), lo = avg(I.map(i => COL[i].a.lo)), hi = avg(I.map(i => COL[i].a.hi)), one = s => Array.from({ length: M }, (_, m) => avg(I.map(i => { const c = COL[i]; return pick(c[s], c.a.lo + (c.a.hi - c.a.lo) * m / (M - 1)) - UP * KEY[i][0]; })));
+    const J = GLOW.filter(g => f(g[0])).map(g => { const p = onZ(cam(g[0]), g[1], g[2], 0); p[1] -= UP * g[0]; return [...p, g[3]]; }), A = one('a'), B = one('b'), o = new Float32Array(N * 2);
+    for (let n = 0; n < N; n++) { const x = X(n), u = (x - lo) / (hi - lo), m = Math.min(M - 1.001, Math.max(0, u * (M - 1))), i = Math.floor(m), out = (u < 0 ? lo - x : u > 1 ? x - hi : 0) * 2.2; o[n * 2] = mix(A[i], A[i + 1], m - i) - out; o[n * 2 + 1] = mix(B[i], B[i + 1], m - i) - out; }
+    return { o, lo, hi, glow: [0, 1, 2, 3].map(n => avg(J.map(j => j[n]))) }; });
+  const RISE = .85, TAU = .30, rise = t => RISE * Math.exp(-(t + .52) / TAU); // 開頭從畫面底下上來，速度一路平順地降到等速
   const data = new Float32Array(N * 4);
-  // film：照原片在 3.133 秒直接切；自由視角時兩鏡之間慢慢變過去
-  function at(t, film) {
-    const g = K => { let [i, k] = lerpK(K, t); const c = K === KEY ? KI : GLOW.findIndex(q => q[0] > CUT); if (film && i === c - 1) { if (t < CUT) k = 0; else k = 1; } return [i, k]; };
-    let [i, k] = g(KEY); const A = COL[i], B = COL[i + 1], two = film ? (t < CUT ? 0 : 1) : sm(2.9, 3.4, t); let top = -9;
-    for (let n = 0; n < N; n++) { const h = mix(A.a[n], B.a[n], k); data[n * 4] = h; data[n * 4 + 1] = mix(A.b[n], B.b[n], k); if (h > top) top = h; }
-    const lo = mix(A.a.lo, B.a.lo, k), hi = mix(A.a.hi, B.a.hi, k); [i, k] = g(GLOW); const glow = [0, 1, 2, 3].map(n => mix(GP[i][n], GP[i + 1][n], k));
-    return { data, top, lo, hi, glow, two };
+  // fw：1 照原片（3.133 秒切鏡時換成第 2 鏡的角度量到的形狀），0 自由視角（從頭到尾同一塊）
+  function at(t, fw) {
+    const [A, B] = FIT, two = t < CUT ? 0 : fw, y = mix(FREE, UP, fw) * t - (t < CUT ? rise(t) : 0); let top = -9;
+    for (let n = 0; n < N; n++) { const h = mix(A.o[n * 2], B.o[n * 2], two) + y; data[n * 4] = h; data[n * 4 + 1] = mix(A.o[n * 2 + 1], B.o[n * 2 + 1], two) + y; if (h > top) top = h; }
+    const glow = [0, 1, 2, 3].map(n => mix(A.glow[n], B.glow[n], two)); glow[1] += y; glow[3] *= .35 + .65 * sm(-.52, .3, t);
+    return { data, top, lo: mix(A.lo, B.lo, two), hi: mix(A.hi, B.hi, two), glow, two };
   }
   return { at, cam, basis, onZ, N, X0, X1, ZR, ZF, CUT, END, KEY, COL };
 })();

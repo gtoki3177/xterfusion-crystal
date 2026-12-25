@@ -27,7 +27,7 @@ void main(){ivec2 p=ivec2(gl_FragCoord.xy),m=textureSize(uH,0)-1;vec4 c=texelFet
  vec2 e=2.*vec2(uBox.y-uBox.x,uBox.w-uBox.z)/vec2(m+1);o=vec4(c.r,(x1-x0)/e.x,(y1-y0)/e.y,c.g);}`;
 GLSL.stoneFS = GLSL.common + `precision highp sampler3D;
 in vec2 uv;out vec4 o;
-uniform sampler2D uHt;uniform sampler3D uNz;uniform samplerCube uEnv;uniform vec4 uBox,uKey,uPl[10];uniform vec3 uCam,uFwd,uOff;uniform mat4 uVP,uIVP;uniform float uT,uTwo,uSc,uBase;uniform int uNP,uN1,uN2,uBi;
+uniform sampler2D uHt;uniform sampler3D uNz;uniform samplerCube uEnv;uniform vec4 uBox,uKey,uPl[10];uniform vec3 uCam,uFwd,uOff;uniform mat4 uVP,uIVP;uniform float uT,uTwo,uSc,uBase,uMelt;uniform int uNP,uN1,uN2,uBi;
 vec4 ht(vec2 q){return textureLod(uHt,(q-uBox.xz)/(uBox.yw-uBox.xz),0.);}
 float up(vec3 p){return p.y-ht(p.xz).r;}
 float nz(vec3 p){return textureLod(uNz,p,0.).r;}
@@ -39,6 +39,7 @@ vec3 facets(vec3 p,vec3 d){vec3 w=p*vec3(3.6,2.6,3.6)+(vec3(vn3(p*3.),vn3(p*3.+9
  for(int k=0;k<uBi*uBi*uBi;k++){vec3 g=vec3(k%uBi,(k/uBi)%uBi,k/(uBi*uBi))-1.;float h=h13(i+g+3.1);vec3 c=g+.5+(vec3(h,fract(h*17.3),fract(h*91.7))-.5)*.8-f;float v=dot(c,c);if(v<a){b=a;a=v;id=h;}else b=min(b,v);}
  return vec3(id,b-a,fract(id*37.7));}
 void main(){
+ if(uMelt>0.&&h12(gl_FragCoord.xy+17.)<uMelt)discard;
  vec2 s=uv*2.-1.;vec4 A=uIVP*vec4(s,1,1);vec3 ro=(uCam-uOff)/uSc,rd=normalize(A.xyz/A.w-uCam);
  float t0=0.,t1=99.;int fi=-1;for(int i=0;i<uNP;i++){float a=dot(uPl[i].xyz,rd),b=uPl[i].w-dot(uPl[i].xyz,ro);if(abs(a)<1e-5){if(b<0.)discard;continue;}float t=b/a;if(a<0.){if(t>t0){t0=t;fi=i;}}else t1=min(t1,t);}
  if(t1<=t0)discard;

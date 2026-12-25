@@ -8,12 +8,12 @@ const Film = (() => {
     [6.600, { warm: 1.6, glow: 3, hot: 0.55, yaw: 2.3, pitch: .10, dist: 2.1, x: .42, y: .30, roll: .5, f: 9, arcs: 0 }, { warm: 1.6, glow: 3, hot: 0.55, yaw: 2.7, pitch: .16, dist: 2.2, x: .22, y: .25, roll: .4, f: 9, arcs: 0 }],
     [7.133, { glow: 2.8, pale: 0.85, top: 0.45, cu: 1, crisp: 0.8, warm: -0.8, yaw: 2.55, pitch: .10, dist: 8.6, x: .30, y: .24, roll: .24, arcs: .28 }, { glow: 2.8, pale: 0.85, top: 0.45, cu: 1, crisp: 0.8, warm: -0.8, yaw: 3.7, pitch: .26, dist: 11.4, x: .36, y: .02, roll: .14, arcs: .28 }],
     [10.267, { glow: 2.8, pale: 0.85, top: 0.45, cu: 1, crisp: 0.85, warm: -0.8, yaw: 3.5, pitch: .46, dist: 12.8, x: .02, y: .04, roll: .26, arcs: .3 }, { glow: 2.8, pale: 0.85, top: 0.45, cu: 1, crisp: 0.85, warm: -0.8, yaw: 4.75, pitch: .14, dist: 10.6, x: .04, y: .04, roll: -.10, arcs: .3 }],
-    [13.600, { glow: 2.2, pale: 0.85, top: 0.3, cu: 0.8, crisp: 0.1, warm: -0.8, hot: 0.2, yaw: 5.0, pitch: -.06, dist: 6.6, x: .32, y: .06, roll: .10, arcs: .3 }, { glow: 2.2, pale: 0.85, top: 0.3, cu: 0.8, crisp: 0.1, warm: -0.8, hot: 0.2, yaw: 5.18, pitch: -.10, dist: 6.3, x: .12, y: .06, roll: .03, arcs: .3 }],
+    [13.600, { glow: 2.2, pale: 0.85, top: 0.3, cu: 0.8, crisp: 0.1, warm: -0.8, hot: 0.2, yaw: 6.18, pitch: -.06, dist: 5.7, x: .31, y: .16, roll: .05, arcs: .3 }, { glow: 2.2, pale: 0.85, top: 0.3, cu: 0.8, crisp: 0.1, warm: -0.8, hot: 0.2, yaw: 5.98, pitch: -.10, dist: 5.5, x: .02, y: .20, roll: .02, arcs: .3 }],
     [14.500, { glow: 1.8, pale: 0.85, cu: 1, crisp: 0.9, warm: -0.8, yaw: 5.4, pitch: 1.50, dist: 17.6, x: .02, y: 0, roll: 0, arcs: .25 }, { glow: 1.8, pale: 0.85, cu: 1, crisp: 0.9, warm: -0.8, yaw: 6.1, pitch: 1.50, dist: 15.6, x: .02, y: 0, roll: 0, arcs: .25 }],
-    [15.467, { def: .012, glow: 3.2, crisp: -0.9, pale: 0.9, top: 1, cu: 0.5, warm: -0.85, hot: 0.3, yaw: 6.2, pitch: -.04, dist: 3.3, x: .10, y: .24, roll: -.06, f: .55, arcs: .15 }, { def: .003, glow: 0.1, crisp: -0.9, pale: 0.9, top: 1, cu: 0.5, warm: -0.85, hot: 0.3, yaw: 6.4, pitch: -.02, dist: 3.0, x: 0, y: .20, roll: .04, f: .62, arcs: .15 }]
+    [15.467, { def: .012, glow: 3.2, crisp: -0.9, pale: 0.9, top: 1, cu: 0.5, warm: -0.85, hot: 0.3, yaw: 6.20, pitch: -.04, dist: 2.75, x: -.07, y: .15, roll: 0, f: .55, arcs: .15 }, { def: .003, glow: 0.1, crisp: -0.9, pale: 0.9, top: 1, cu: 0.5, warm: -0.85, hot: 0.3, yaw: 6.36, pitch: -.02, dist: 2.55, x: -.09, y: .06, roll: 0, f: .62, arcs: .15 }]
   ];
   // 前兩個鏡頭跟著切面往上走；最後收尖那一下長得快，鏡頭不跟著衝上去
-  const cutY = g => Math.min(.44, Crystal.cutW(Math.min(1, g / Crystal.CORE))) * Crystal.forms[5].parts[0].s[1] * 1.75 + .2;
+  const cutY = g => Math.min(.44, Crystal.cutW(Math.min(1, g / Crystal.CORE))) * 1.96 + .2;
   // 切進生長鏡頭到 0% 之間的半秒：音晶從畫面底下升上來（g 是負的）
   const LEAD = (SONG.start - G0) / (G1 - G0);
   function grow(g) {
