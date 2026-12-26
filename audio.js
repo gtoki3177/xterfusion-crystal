@@ -1,6 +1,6 @@
 // 生長、最後的加速和爆炸播 song.mp3（原曲片段）；手動按的 X、O 用 hits.mp3（同一段原曲的單音，補了尾音）。還沒載入完之前先用 samples.js 的短採樣。
 const Drums = (() => {
-  let ctx = null, master, bus, bufs = {}, hits = null, tail = null, voices = [], muted = false, song = null, failed = false, cur = null; const vol = .8;
+  let ctx = null, master, bus, bufs = {}, hits = null, tail = null, voices = [], muted = false, song = null, failed = false, cur = null, old = null; const vol = .8, SLOW = 1.5; // SLOW：慢下來的曲線，剩下的速度 = (1 - 過了多少)^SLOW
   // 開頁就先下載並解碼，不用等使用者點（離線的音訊環境不受「要先點一下」限制）
   const got = [0, 0, 0], size = [1717292, 1207244, 0]; let left = 2;
   async function load(url, n) {
@@ -45,7 +45,7 @@ const Drums = (() => {
   // 加速段（tail 有載到時）一路播到片尾，中間不換檔，切到原片時聲音不會斷
   // 從 from 秒開始播原曲，到 until 收掉。song.mp3 比時間表的 0 秒早 SONG.lead 秒開始，所以 from 可以是負的
   function play(from, until) {
-    if (!init() || !song) return false; stop(); const T = tail && from > SONG.grow[1]; if (T) until = SONG.tailAt + tail.duration; const s = ctx.createBufferSource(), g = ctx.createGain(), t = ctx.currentTime + .012, z = t + until - from;
+    if (!init() || !song) return false; stop(); if (old) { old.g.gain.cancelScheduledValues(0); old.g.gain.setTargetAtTime(0, ctx.currentTime, .015); old = null; } const T = tail && from > SONG.grow[1]; if (T) until = SONG.tailAt + tail.duration; const s = ctx.createBufferSource(), g = ctx.createGain(), t = ctx.currentTime + .012, z = t + until - from;
     s.buffer = T ? tail : song; s.connect(g); let lp = null; if (T) { lp = ctx.createBiquadFilter(); lp.frequency.value = 22000; lp.Q.value = 0; g.connect(lp); lp.connect(master); } else g.connect(master); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + .006); g.gain.setValueAtTime(1, Math.max(t + .007, z - .09)); g.gain.linearRampToValueAtTime(0, Math.max(t + .01, z)); s.start(t, T ? from - SONG.tailAt : from + SONG.lead, until - from + .05); cur = { s, g, lp, t, from, full: !!T }; return true;
   }
   function muffle(sec) { if (!cur || !cur.lp) return; const f = cur.lp.frequency, t = ctx.currentTime; f.setValueAtTime(16000, t); f.exponentialRampToValueAtTime(420, t + sec); } // 高音慢慢悶掉
@@ -54,7 +54,13 @@ const Drums = (() => {
   function warm() { for (const k of ['close', 'open', 'pm', 'clear']) if (!fx[k]) ctx.decodeAudioData(Uint8Array.from(atob(ARC['s_' + k]), c => c.charCodeAt(0)).buffer).then(b => { fx[k] = b; }).catch(() => { }); }
   function stop(fade = .06) { // fade：幾秒淡掉
     if (!cur) return; const c = cur, t = ctx.currentTime; cur = null; try { c.g.gain.cancelScheduledValues(t); c.g.gain.setValueAtTime(c.g.gain.value, t); c.g.gain.setTargetAtTime(0, t, fade / 3); c.s.stop(t + fade * 2 + .03); } catch (e) { } }
+  // 像唱片被關掉：越轉越慢、音越來越低，sec 秒後停住。還在響的 X、O 一起慢下來
+  function brake(sec) {
+    if (!ctx) return; const t = ctx.currentTime, N = 20;
+    const slow = ({ s, g }) => { try { const r = s.playbackRate; r.setValueAtTime(1, t); for (let i = 1; i <= N; i++) r.linearRampToValueAtTime(Math.pow(1 - i / N, SLOW), t + sec * i / N); const v = g.gain.value; g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(v, t); g.gain.setValueAtTime(v, t + sec * .7); g.gain.linearRampToValueAtTime(0, t + sec); s.stop(t + sec + .02); } catch (e) { } };
+    voices.forEach(slow); voices = []; if (cur) { slow(cur); old = cur; cur = null; }
+  }
   // 耳朵現在聽到哪裡（扣掉輸出延遲，藍牙耳機也對得上）
   function pos() { return cur ? cur.from + Math.max(0, ctx.currentTime - cur.t - (ctx.outputLatency || ctx.baseLatency || 0)) : -1; }
-  return { init, hit, play, stop, sfx, muffle, pos, get ready() { return !!song; }, get loaded() { return left === 0; }, get progress() { return Math.min(1, (got[0] + got[1]) / (size[0] + size[1])); }, get failed() { return failed; }, get playing() { return !!cur; }, get full() { return !!cur && cur.full; }, get song() { return song; }, mute(m) { muted = m; if (master) master.gain.setTargetAtTime(m ? 0 : vol, ctx.currentTime, .015); }, get muted() { return muted; }, get now() { return ctx ? ctx.currentTime : 0; }, get live() { return !!ctx && ctx.state === 'running'; } };
+  return { init, hit, play, stop, brake, SLOW, sfx, muffle, pos, get ready() { return !!song; }, get loaded() { return left === 0; }, get progress() { return Math.min(1, (got[0] + got[1]) / (size[0] + size[1])); }, get failed() { return failed; }, get playing() { return !!cur; }, get full() { return !!cur && cur.full; }, get song() { return song; }, mute(m) { muted = m; if (master) master.gain.setTargetAtTime(m ? 0 : vol, ctx.currentTime, .015); }, get muted() { return muted; }, get now() { return ctx ? ctx.currentTime : 0; }, get live() { return !!ctx && ctx.state === 'running'; } };
 })();

@@ -30,9 +30,10 @@ const Arc = (() => {
     for (const [e, , k] of parts) if (k) e.src = pic[g + k].src;
     const w = innerWidth, h = innerHeight; box.style.transform = `scale(${Math.min(Math.max(w / 1280, h / 720), w / 860)})`; box.classList.add('pre');
   }
+  const unready = () => box.classList.remove('pre');
   function result(g) {
     if (!box.classList.contains('pre')) ready(g); Drums.sfx(SET[g][1], .7); box.classList.add('on');
     Promise.all(parts.map(([e, K]) => { const F = K.map(([f, x, y, sx, sy, a], i) => ({ offset: (i > 1 ? f + HOLD : f) / END, transform: `translate(${x - 640}px,${360 - y}px) scale(${sx},${sy})`, opacity: a, easing: 'cubic-bezier(.22,.7,.3,1)' })); if (F[0].offset > 0) F.unshift({ ...F[0], offset: 0 }); if (F[F.length - 1].offset < 1) F.push({ ...F[F.length - 1], offset: 1 }); return e.animate(F, { duration: END / 60 * 1000 }).finished; })).then(() => box.classList.remove('on', 'pre')).catch(() => { });
   }
-  return { shut, open, combo, far, ready, result, TIME: END / 60 * 1000 };
+  return { shut, open, combo, far, ready, unready, result, TIME: END / 60 * 1000 };
 })();

@@ -6,14 +6,14 @@ const Rhythm = (() => {
     if (!u.length) return 0; const r = u.map((v, i) => Math.log(Math.max(.03, v) / p[i])), m = r.reduce((a, b) => a + b) / r.length;
     return r.reduce((a, b) => a + Math.abs(b - m), 0) / r.length + .25 * Math.abs(m);
   }
-  let last = -1;
+  let prior = -1;
   // times: 每一下 X 的時間（秒）。part=true 表示還沒按完，只比開頭那幾下
   function match(times, part) {
     const u = gaps(times), n = times.length; let best = [];
     G.forEach((g, i) => { const N = g.length + 1, k = Math.min(n, N) - 1; let d = dist(part ? u.slice(0, k) : u.slice(u.length - k), g.slice(0, k)); d += n > N ? .5 * (n - N) : part ? 0 : .35 * (N - n); best.push({ i, d, same: n === N }); });
     best.sort((a, b) => a.d - b.d);
     // 節奏一樣的好幾句（X X O O）：輪流換下一句，音高才會跟原曲一樣一直變
-    const tie = best.filter(b => b.d < best[0].d + .02 || (P[b.i].x.length === 2 && best[0].same && n === 2)), pick = tie.sort((a, b) => (a.i - last - 1 + 99) % 99 - (b.i - last - 1 + 99) % 99)[0];
+    const tie = best.filter(b => b.d < best[0].d + .02 || (P[b.i].x.length === 2 && best[0].same && n === 2)), pick = tie.sort((a, b) => (a.i - prior - 1 + 99) % 99 - (b.i - prior - 1 + 99) % 99)[0];
     return { i: pick.i, d: pick.d, sure: part ? n > 2 && pick.d < .2 && best.length > 1 && (best.find(b => b.i !== pick.i).d - pick.d > .06) : pick.same && pick.d < .32 };
   }
   let xs = [], os = 0, cur = 0, sure = false, prev = null, t0 = -9;
@@ -22,17 +22,20 @@ const Rhythm = (() => {
   function press(kind, t) {
     const gap = t - t0; t0 = t;
     if (kind === 'x') { if (prev !== 'x' || gap > 1.2) xs = []; xs.push(t); prev = 'x'; const m = match(xs, true); if (m.sure) cur = m.i; return { kind, phrase: cur, n: xs.length - 1, sure: sure = m.sure }; }
-    if (prev === 'x' && gap < 2.5) { const m = match(xs); last = cur = m.i; sure = m.sure; os = 0; } else if (prev !== 'o' || gap > 1.6) sure = false;
+    if (prev === 'x' && gap < 2.5) { const m = match(xs); prior = cur = m.i; sure = m.sure; os = 0; } else if (prev !== 'o' || gap > 1.6) sure = false;
     prev = 'o'; const c = P[cur].cut, n = os++; if (n >= c.length) sure = false; return { kind, phrase: cur, n, sure, end: sure && n === c.length - 1, cut: sure ? c[n] : BASE };
   }
-  // 要不要進入最後的加速：X 和 O 一起狂按（只按同一個鍵不算），或連打四輪最後那幾句（X X O O）。回傳換算成「X 到 X」的間隔（秒），沒有就是 0
-  let H = [];
-  function rush(kind, t) {
-    if (H.length && t - H[H.length - 1].t > .6) H = []; H.push({ k: kind, t }); if (H.length > 18) H.shift();
-    const avg = n => (t - H[H.length - n].t) / (n - 1), sw = n => { let c = 0; for (let i = H.length - n + 1; i < H.length; i++) if (H[i].k !== H[i - 1].k) c++; return c; }, N = H.length;
-    if (N >= 18 && sw(18) >= 9 && Math.abs(H.filter(h => h.k === 'x').length - 9) <= 3 && avg(18) < .17) return kind === 'x' ? avg(18) * 2 : 0; // 等到 X 才接，拍點才會疊上
-    if (N >= 16 && avg(16) < .30 && H.slice(-16).map(h => h.k).join('') === 'xxoo'.repeat(4)) return .3;
-    return 0;
+  // 要不要進入最後的加速：照譜打到第 14 句的最後一個 O 才進。c 是 combo.press() 的結果。
+  // 兩種都算：拍子跟得上（COMBO 一路算到最後）；或拍子歪了，但最後五句按的順序對，多按、少按、按錯加起來不超過 SLIP 下。
+  // 亂敲進不來：最後四句只是 X X O O，所以連第 10 句一起看
+  const TAIL = P.slice(9).map(p => 'x'.repeat(p.x.length) + 'o'.repeat(p.o.length)).join(''), SLIP = 2;
+  let H = [], keys = '';
+  // 剛按的這一串跟 TAIL 的前面 n 個字最少差幾下（從這一串的哪裡開始比都可以），回傳每個 n 的結果
+  function slips(u) { let r = Array.from({ length: TAIL.length + 1 }, (_, i) => i); for (const k of u) { const q = [0]; for (let i = 1; i <= TAIL.length; i++) q[i] = Math.min(r[i - 1] + (TAIL[i - 1] !== k), r[i] + 1, q[i - 1] + 1); r = q; } return r; }
+  function last(kind, t, c) {
+    if (H.length && t - H[H.length - 1] > 4) keys = ''; keys = (keys + kind).slice(-TAIL.length - 4); H.push(t); if (H.length > 4) H.shift(); if (kind !== 'o') return false;
+    if (c.end && (c.n >= 20 || c.n >= 4 && combo.k.got >= 20 && (t - H[0]) / 3 >= .12)) return true;
+    const r = slips(keys), n = TAIL.length; return r[n] <= SLIP && r[n] <= r[n - 1]; // 後面那個條件：還差最後一個 O 的時候不能先進
   }
   // 懶人模式：隨便敲都照原曲的順序往下走。連著敲（兩下隔不到 .32 秒）就照原速一直走，停手就停；慢慢敲就一下走一個，不會比原速快
   const SEQ = P.flatMap((p, i) => ['x', 'o'].flatMap(k => p[k].map((t, n) => ({ kind: k, t, phrase: i, n, cut: k === 'o' ? p.cut[n] : undefined })))), HOLD = .32;
@@ -76,5 +79,5 @@ const Rhythm = (() => {
       return { n: q ? q.n : 0, off: q ? q.off : null, end, grade: end && q.clean ? (q.far ? 'full' : 'pure') : '' };
     }
   };
-  return { match, press, rush, lazy, combo, SEQ, phrases: P, reset() { combo.reset(); H = []; xs = []; os = 0; sure = false; prev = null; last = -1; } };
+  return { match, press, last, lazy, combo, SEQ, phrases: P, reset() { combo.reset(); H = []; keys = ''; xs = []; os = 0; sure = false; prev = null; prior = -1; } };
 })();

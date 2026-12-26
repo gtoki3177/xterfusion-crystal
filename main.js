@@ -12,7 +12,7 @@
   const pts = new Map(); let pinch = 0, tm = 0, drag = 0, film = !calm, fw = film ? 1 : 0; // film：照原片運鏡，只有剛進頁面的第一次；使用者自己轉、拉進度條、或長完一次之後都是自由視角
   cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); pinch = 0; vy = vp = 0; st.idle = 0; cv.classList.add('held'); drag = 0; });
   cv.addEventListener('pointermove', e => {
-    const p = pts.get(e.pointerId); if (!p) return; const dx = e.clientX - p[0], dy = e.clientY - p[1]; p[0] = e.clientX; p[1] = e.clientY; st.idle = 0; if (drag < 6 && (drag += Math.hypot(dx, dy)) < 6 && film) return; film = false; // 只點一下（例如要放聲音）不搶走運鏡，真的拖了才接手
+    const p = pts.get(e.pointerId); if (!p) return; const dx = e.clientX - p[0], dy = e.clientY - p[1]; p[0] = e.clientX; p[1] = e.clientY; st.idle = 0; if (drag < 6 && (drag += Math.hypot(dx, dy)) < 6 && film) return; film = false; if (drag >= 6) grab(); // 只點一下（例如要放聲音）不搶走運鏡，真的拖了才接手
     tm = e.timeStamp; const k = 3.4 / Math.min(innerWidth, innerHeight * 1.4) / (pts.size > 1 ? 2 : 1); want.yaw -= dx * k; want.pitch = clamp(want.pitch + dy * k, -1.45, 1.45); vy = -dx * k; vp = dy * k;
     if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) want.dist = clamp(want.dist * pinch / d, 3.4, 20); pinch = d; }
   });
@@ -23,13 +23,15 @@
   cv.addEventListener('dblclick', home);
 
   // 剛開始長的時候從略高的地方看著切面，碎片併好後退回原本的角度。使用者的轉動和縮放照樣疊在上面
-  const stage = (g, c) => { const k = 1 - Crystal.sm(.37, .58, g); return { look: 0, cam: { yaw: c.yaw, pitch: clamp(c.pitch + k * .32, -1.45, 1.45), dist: c.dist } }; };
+  const stage = (g, c) => { const k = 1 - Crystal.sm(.37, .58, g); return { look: 0, cam: { rot: rest, yaw: c.yaw, pitch: clamp(c.pitch + k * .32, -1.45, 1.45), dist: c.dist } }; };
 
   // 這一格的鏡頭：自由視角和原片運鏡照 fw 混合
   let white = 0; // 炸完的白光退掉
-  const turn = Math.PI * 2, blend = (a, b, k) => { const o = {}; for (const n of ['yaw', 'pitch', 'dist', 'x', 'y', 'roll', 'look']) o[n] = (a[n] || 0) + ((b[n] || 0) - (a[n] || 0)) * k; o.f = 1 + ((b.f || 1) - 1) * k; for (const n of ['def', 'warm', 'white', 'hot', 'disc', 'glow', 'pale', 'top', 'cu', 'crisp', 'pr', 'rot']) o[n] = (b[n] || 0) * k; o.shot = b.shot; o.st = b.st; o.k = b.k; o.arcs = 1 + ((b.arcs === undefined ? 1 : b.arcs) - 1) * k; return o; };
+  const turn = Math.PI * 2, blend = (a, b, k) => { const o = {}; for (const n of ['yaw', 'pitch', 'dist', 'x', 'y', 'roll', 'look', 'rot']) o[n] = (a[n] || 0) + ((b[n] || 0) - (a[n] || 0)) * k; o.f = 1 + ((b.f || 1) - 1) * k; for (const n of ['def', 'warm', 'white', 'hot', 'disc', 'glow', 'pale', 'top', 'cu', 'crisp', 'pr']) o[n] = (b[n] || 0) * k; o.shot = b.shot; o.st = b.st; o.k = b.k; o.arcs = 1 + ((b.arcs === undefined ? 1 : b.arcs) - 1) * k; return o; };
+  const runCam = (p, w) => { const c = Film.run(p); if (aspect() < 1) c.dist *= 1 + (1 - aspect()) * .45; c.yaw += end.yaw; c.rot += end.rot; return blend(end.from, c, Crystal.sm(0, 1, w)); };
   function view(dt) {
-    if (end) { const c = end.boomed ? Film.boom(end.p) : Film.run(end.p); if (aspect() < 1) c.dist *= 1 + (1 - aspect()) * .45 * (end.boomed ? 1.6 : 1); if (end.boomed) return { cam: c, boom: c.e }; c.yaw += end.yaw; end.w = Math.min(1, end.w + dt / 1.1); const e = Crystal.sm(0, 1, end.w); const m = blend(end.from, c, e); return { cam: m, look: m.look }; }
+    if (coast) return coasting(dt);
+    if (end) { if (end.boomed) { const c = Film.boom(end.p); if (aspect() < 1) c.dist *= 1 + (1 - aspect()) * .72; return { cam: c, boom: c.e }; } end.w = Math.min(1, end.w + dt / 1.1); const m = runCam(end.p, end.w); return { cam: m, look: m.look }; }
     fw += ((film && st.g < .999 ? 1 : 0) - fw) * (1 - Math.exp(-dt * 7)); if (st.g >= .999) fw = 0; const f = stage(st.g, cam); if (fw < .003) { f.cam.white = white *= Math.exp(-dt * 7); return f; }
     const s = Film.grow(st.g); if (aspect() < 1) { s.dist *= 1 + (1 - aspect()) * .5; s.x *= .5; } if (fw > .997) { s.white = white *= Math.exp(-dt * 7); return { cam: s, look: s.look || 0, fw: 1 }; }
     s.yaw += Math.round((f.cam.yaw - s.yaw) / turn) * turn; f.cam.look = f.look; const m = blend(f.cam, s, fw); return { cam: m, look: m.look, fw };
@@ -43,7 +45,7 @@
   const hit = (k, e) => {
     const now = when(e), r = Rhythm.press(k, now); Drums.hit(k, r.cut); if (!end || !end.boomed) show(k); else flash($(k)); wake(); if (end) return;
     if (r.sure) { line(r.phrase); mark(k, r.n); } $('beat').classList.toggle('show', r.sure); if (r.sure) $('nth').textContent = '第 ' + (r.phrase + 1) + ' 句'; clearTimeout(hit.t); hit.t = setTimeout(() => $('beat').classList.remove('show'), r.end ? 500 : 2600);
-    const c = st.g > .97 ? Rhythm.combo.press(k, now, r) : { n: 0 }; Arc.combo(c.n); if (c.off) Arc.far(c.off.late, r.sure && shown === c.off.phrase && cells[c.off.kind][c.off.n]); const go = Rhythm.rush(k, now) || (c.end ? .3 : 0); if (go && st.g >= .999) finale(go, k === 'o' && go === .3, c.grade); // 彈完最後那幾句的話，從原曲最後一個 O 接
+    const c = st.g > .97 ? Rhythm.combo.press(k, now, r) : { n: 0 }; Arc.combo(c.n); if (c.off) Arc.far(c.off.late, r.sure && shown === c.off.phrase && cells[c.off.kind][c.off.n]); if (Rhythm.last(k, now, c) && st.g >= .999) finale(c.grade);
   };
   // 鏡像：按鈕和 D F、J K 一起左右對調，下次開還記得
   let mirror = false;
@@ -63,7 +65,7 @@
   function runLazy() {
     if (!lazy || end || st.growing) return; const h = L.next(performance.now() / 1000); if (!h) return;
     Drums.hit(h.kind, h.cut, h.wait); show(h.kind); line(h.phrase); mark(h.kind, h.n); $('nth').textContent = '第 ' + (h.phrase + 1) + ' 句'; clearTimeout(hit.t); $('beat').classList.add('show'); Arc.combo(h.combo); if (h.off) Arc.far(true, cells[h.kind][h.n]);
-    if (h.end) { st.g = 1; film = false; draw(); L.reset(); finale(0, true, h.grade); }
+    if (h.end) { st.g = 1; film = false; draw(); L.reset(); finale(h.grade); }
   }
   for (const k of ['x', 'o']) {
     const b = $(k); b.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); if (document.activeElement) document.activeElement.blur(); tap(k, e); });
@@ -90,16 +92,30 @@
     if (leaving) return; leaving = true; Mv.add('go'); Drums.stop(.4); await Arc.shut(); replay(); leaving = false; Arc.open();
   }
   $('again').addEventListener('click', again);
-  function finale(gap, tail, grade) { // 按得越快，從加速段越後面接進去；從某一下 X 的位置開始，剛好疊在使用者按的這一下
-    const X = SONG.run.filter(r => r[1] === 'x').map(r => r[0]); let i = 0; while (i < 16 && X[i + 1] - X[i] > gap + .004) i++; const at = tail ? SONG.phrases[13].o[1] : X[i], song = Drums.play(at, SONG.done);
-    if (pace > .0105) { const s = Math.max(1 / R.top, R.scale * .72); if (s < R.scale) { back = R.scale; R.scale = s; } } // 爆炸這段最重：顯示卡沒有餘裕的話一開始就先降，途中不再換
-    end = { p: at, was: at + .02, clock: at, song, yaw: cam.yaw - Film.run(at).yaw, from: Object.assign({}, cam), w: 0, boomed: false, grade: grade || 'normal' }; Arc.ready(end.grade); if (Drums.full) Mv.prime(); Rhythm.combo.reset(); setTimeout(() => Arc.combo(0), 900); $('beat').classList.remove('show');
+  function finale(grade) { // 從第 14 句最後一個 O 接進去，剛好疊在使用者按的這一下
+    const at = SONG.phrases[13].o[1], song = Drums.play(at, SONG.done);
+    if (pace > .0105) { const s = Math.max(1 / R.top, R.scale * .72); if (s < R.scale) { back = back || R.scale; R.scale = s; } } // 爆炸這段最重：顯示卡沒有餘裕的話一開始就先降，途中不再換
+    end = { p: at, was: at + .02, clock: at, song, yaw: cam.yaw - Film.run(at).yaw, rot: rest, to: [want.pitch, want.dist], from: Object.assign({ rot: rest }, cam), w: 0, boomed: false, grade: grade || 'normal' }; Arc.ready(end.grade); if (Drums.full) Mv.prime(); Rhythm.combo.reset(); setTimeout(() => Arc.combo(0), 900); $('beat').classList.remove('show');
+  }
+  // 取消（R）：按下去就把操控還給玩家；剩下的慣性疊在玩家的鏡頭上，照當下的轉速慢慢停，音樂跟著慢下來，鏡頭同時退回進爆炸前的遠近
+  const STOP = 2.5, BACK = [.2, 2.2], ZOOM = .7; let coast = null, rest = 0; // ZOOM：往前衝的那股力幾秒散掉；rest：停下來之後音晶自己轉到哪個角度
+  const gone = (t, T) => { const n = Drums.SLOW + 1; return T / n * (1 - Math.pow(1 - Math.min(1, t / T), n)); }; // 剩下的速度 = (1 - t/T)^SLOW，這是它走掉的距離
+  function cancel() {
+    if (!end || end.boomed) return; const h = .016, m = runCam(end.p, end.w), n = runCam(end.p - h, Math.max(0, end.w - h / 1.1)), S = gone(STOP, STOP), yaw = (m.yaw - n.yaw) / h, rot = (m.rot - n.rot) / h; [want.pitch, want.dist] = end.to; cam.pitch = want.pitch; cam.dist = want.dist; // 加速中鏡頭不聽操作，那段時間亂拖、亂滾的不算
+    coast = { t: 0, k: 1, m, yaw, rot, pitch: m.pitch - cam.pitch, dist: Math.log(m.dist / cam.dist), zoom: Math.max(Math.log(m.dist / n.dist) / h, Math.log(1.1 / m.dist) / gone(ZOOM, ZOOM)) };
+    want.yaw += m.yaw + yaw * S - cam.yaw; cam.yaw = m.yaw + yaw * S; rest = m.rot + rot * S; end = null; Drums.brake(STOP); Mv.hide(); Arc.unready();
+  }
+  function grab() { if (!coast || !coast.yaw) return; const d = coast.yaw * (gone(STOP, STOP) - gone(coast.t, STOP)), q = coast.pitch * coast.k; cam.yaw -= d; want.yaw -= d; cam.pitch += q; want.pitch = clamp(want.pitch + q, -1.45, 1.45); coast.yaw = coast.pitch = 0; } // 玩家抓住畫面：鏡頭的慣性就停在手上，音晶繼續自己慢下來
+  function coasting(dt) {
+    const c = coast, m = c.m; c.t += dt; st.idle = 0; const left = gone(STOP, STOP) - gone(c.t, STOP), v = Math.pow(1 - Math.min(1, c.t / ZOOM), 2), x = clamp((c.t - BACK[0]) / (BACK[1] - BACK[0]), 0, 1), k = c.k = 1 - x * x * x * (x * (x * 6 - 15) + 10), f = stage(st.g, cam), o = f.cam;
+    o.yaw -= c.yaw * left; o.rot -= c.rot * left; o.pitch = clamp(o.pitch + c.pitch * k, -1.45, 1.45); o.dist *= Math.exp((c.dist + c.zoom * gone(c.t, ZOOM)) * k); o.roll = m.roll * k; o.arcs = 1 + (m.arcs - 1) * k; o.f = 1 + (m.f - 1) * v; for (const n of ['warm', 'hot', 'disc']) o[n] = m[n] * v;
+    if (c.t >= STOP) { coast = null; rest %= Math.PI * 2; if (back) { R.scale = back; back = 0; } } return f;
   }
   function runEnd(dt) {
     if (!end) return; end.clock += dt; const p = end.song && Drums.playing ? Drums.pos() : end.clock; end.p = Math.max(end.p, p); if (end.song && Math.abs(end.clock - end.p) > .25) end.clock = end.p;
     if (!end.boomed) { for (const [t, k] of SONG.run) if (t > end.was && t <= end.p) k === 'x' ? R.hitX() : R.hitO(); if (end.p >= SONG.boom) end.boomed = true; }
     if (Drums.full) Mv.sync(end.p);
-    end.was = end.p; if (Mv.cut(end.p)) { Arc.result(end.grade); end = null; Object.assign(want, base()); Object.assign(cam, want); st.idle = 0; white = 1; st.g = 0; if (Drums.full && Mv.show()) { white = 0; const id = mvAt = performance.now(), then = (ms, f) => setTimeout(() => { if (Mv.on && mvAt === id && !leaving) f(); }, Arc.TIME + ms); then(100, () => Mv.add('ask')); then(1500, () => Mv.add('how')); then(2500, () => { Mv.add('haze'); Drums.muffle(3.5); }); } else { Mv.hide(); replay(); } }
+    end.was = end.p; if (Mv.cut(end.p)) { Arc.result(end.grade); end = null; rest = 0; Object.assign(want, base()); Object.assign(cam, want); st.idle = 0; white = 1; st.g = 0; if (Drums.full && Mv.show()) { white = 0; const id = mvAt = performance.now(), then = (ms, f) => setTimeout(() => { if (Mv.on && mvAt === id && !leaving) f(); }, Arc.TIME + ms); then(100, () => Mv.add('ask')); then(1500, () => Mv.add('how')); then(2500, () => { Mv.add('haze'); Drums.muffle(3.5); }); } else { Mv.hide(); replay(); } }
   }
 
   // ---- 生長 ----
@@ -119,7 +135,7 @@
   const setSpin = on => { st.spin = on; $('spin').setAttribute('aria-pressed', on); store.set('spin', on ? '1' : '0'); };
   const setBare = on => { st.bare = on; document.body.classList.toggle('bare', on); const t = on ? '顯示操作' : '只看音晶'; $('hide').title = t + '（H）'; $('hide').setAttribute('aria-label', t); };
   const full = () => { const d = document, el = d.documentElement; if (d.fullscreenElement) d.exitFullscreen().catch(() => { }); else if (el.requestFullscreen) el.requestFullscreen().catch(() => { }); };
-  $('snd').onclick = () => setSnd(Drums.muted); $('spin').onclick = () => setSpin(!st.spin); $('home').onclick = home; $('hide').onclick = () => setBare(!st.bare); $('lazy').onclick = () => setLazy(!lazy); $('full').onclick = full;
+  $('snd').onclick = () => setSnd(Drums.muted); $('spin').onclick = () => setSpin(!st.spin); $('home').onclick = () => end ? cancel() : home(); $('hide').onclick = () => setBare(!st.bare); $('lazy').onclick = () => setLazy(!lazy); $('full').onclick = full;
   if (!document.fullscreenEnabled) $('full').hidden = true;
   if (store.get('snd') === '0') setSnd(false); setSpin(st.spin); setGrow(st.growing); draw();
 
@@ -140,6 +156,7 @@
     wake(); if (!open) return;
     if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return; const k = e.key.toLowerCase(), code = e.code;
     if (code === 'Space' && st.growing && !(e.target.closest && e.target.closest('button'))) { e.preventDefault(); if (!e.repeat) skipGrow(); return; }
+    if (code === 'KeyR' && end) { if (!e.repeat) cancel(); return; }
     if (lazy && !/^(f\d+|tab|escape|shift|control|alt|altgraph|meta|contextmenu|capslock|numlock|scrolllock|pause|printscreen|audio.*|media.*|browser.*|launch.*)$/.test(k)) { if ((k === 'enter' || k === ' ') && e.target.closest && e.target.closest('button')) return; e.preventDefault(); if (!e.repeat) tap('x'); return; }
     if (code === 'KeyD' || code === 'KeyF') { if (!e.repeat) hit(mirror ? 'o' : 'x', e); }
     else if (code === 'KeyJ' || code === 'KeyK') { if (!e.repeat) hit(mirror ? 'x' : 'o', e); }
@@ -168,7 +185,7 @@
     if (st.spin && !pts.size && st.idle > 1.6) want.yaw += .11 * dt * Math.min(1, (st.idle - 1.6) / 1.5);
     const e = 1 - Math.exp(-dt * 11); cam.yaw += (want.yaw - cam.yaw) * e; cam.pitch += (want.pitch - cam.pitch) * e; cam.dist += (want.dist - cam.dist) * e;
     shift += ((st.bare ? 0 : clamp(document.querySelector('footer').offsetHeight / innerHeight * .62, 0, .34)) - shift) * (1 - Math.exp(-dt * 6));
-    R.frame(Object.assign({ t: T, dt, g: st.g, pg: st.pg, shift: end ? shift * .4 : shift, calm, lite: st.lite || !!(end && back) }, view(dt)));
+    const w = view(dt); R.frame(Object.assign({ t: T, dt, g: st.g, pg: st.pg, shift: end ? shift * .4 : coast ? shift * (1 - .6 * coast.k) : shift, calm, lite: st.lite || !!((end || coast) && back) }, w));
     if (meter) { mN++; mT += raw; if (mT > .5) { const f = R.info(); $('fps').textContent = Math.round(mN / mT) + ' fps，' + f.W + '×' + f.H; mN = mT = 0; } }
     // 跟不上就降解析度，跟得上再慢慢加回去
     if (end && end.p > SONG.boom - 1.5) { acc = 0; rec = []; } else if (T > 1 && raw > 0 && raw < .6) {
@@ -188,7 +205,7 @@
     shift = clamp(document.querySelector('footer').offsetHeight / innerHeight * .62, 0, .34); R.frame({ t: 0, dt: 0, g: 1, pg: 1, shift: 0, calm, cam: Film.boom(SONG.boom + 1.6), boom: 1.6 }); /* 爆炸先畫一次，之後第一次炸才不會卡 */ // 趁載入畫面還在先試跑最重的開頭，跑不動的顯示卡一開始就用低一點的設定
     { const g = R.gl, px = new Uint8Array(4), go = () => { const a = performance.now(); R.frame(Object.assign({ t: 0, dt: 0, g: .1, pg: .1, shift: 0, calm, lite: st.lite, fw: 1 }, (c => ({ cam: c, look: c.look || 0 }))(Film.grow(.1)))); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); return performance.now() - a; }; go(); probe = Math.min(go(), go());
       if (probe > 75) { R.scale = 1 / R.top; st.lite = true; go(); const p = Math.min(go(), go()); if (p > 30) R.scale = Math.max(.6, Math.sqrt(26 / p)) / R.top; } }
-    last = performance.now(); window.xc = { get probe() { return probe; }, R, st, cam, want, stage, finale, begin, get end() { return end; }, get film() { return film; }, stop: () => { stopped = true; } }; requestAnimationFrame(loop);
+    last = performance.now(); window.xc = { get probe() { return probe; }, R, st, cam, want, stage, finale, cancel, begin, get coast() { return coast; }, get end() { return end; }, get film() { return film; }, stop: () => { stopped = true; } }; requestAnimationFrame(loop);
   }, 30));
   cv.addEventListener('webglcontextlost', e => { e.preventDefault(); stopped = true; fail('顯示卡把畫面收走了，重新整理一下就會回來。'); });
 }
