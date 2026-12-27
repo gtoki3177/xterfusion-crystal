@@ -26,15 +26,15 @@ const Rhythm = (() => {
     prev = 'o'; const c = P[cur].cut, n = os++; if (n >= c.length) sure = false; return { kind, phrase: cur, n, sure, end: sure && n === c.length - 1, cut: sure ? c[n] : BASE };
   }
   // 要不要進入最後的加速：照譜打到第 14 句的最後一個 O 才進。c 是 combo.press() 的結果。
-  // 兩種都算：拍子跟得上（COMBO 一路算到最後）；或拍子歪了，但最後五句按的順序對，多按、少按、按錯加起來不超過 SLIP 下。
-  // 亂敲進不來：最後四句只是 X X O O，所以連第 10 句一起看
-  const TAIL = P.slice(9).map(p => 'x'.repeat(p.x.length) + 'o'.repeat(p.o.length)).join(''), SLIP = 2;
+  // 三種都算：從第 11 句開始，X X O O 連續四輪都沒按錯（手滑就再打四輪；快到像在滾鍵盤的不算）；拍子跟得上（COMBO 一路算到最後）；或拍子歪了，但最後五句按的順序對，多按、少按、按錯加起來不超過 SLIP 下。
+  const TAIL = P.slice(9).map(p => 'x'.repeat(p.x.length) + 'o'.repeat(p.o.length)).join(''), SLIP = 2, LOOP = TAIL.slice(-16), QUICK = .11;
   let H = [], keys = '';
   // 剛按的這一串跟 TAIL 的前面 n 個字最少差幾下（從這一串的哪裡開始比都可以），回傳每個 n 的結果
   function slips(u) { let r = Array.from({ length: TAIL.length + 1 }, (_, i) => i); for (const k of u) { const q = [0]; for (let i = 1; i <= TAIL.length; i++) q[i] = Math.min(r[i - 1] + (TAIL[i - 1] !== k), r[i] + 1, q[i - 1] + 1); r = q; } return r; }
   function last(kind, t, c) {
-    if (H.length && t - H[H.length - 1] > 4) keys = ''; keys = (keys + kind).slice(-TAIL.length - 4); H.push(t); if (H.length > 4) H.shift(); if (kind !== 'o') return false;
-    if (c.end && (c.n >= 20 || c.n >= 4 && combo.k.got >= 20 && (t - H[0]) / 3 >= .12)) return true;
+    if (H.length && t - H[H.length - 1] > 4) keys = ''; keys = (keys + kind).slice(-TAIL.length - 4); H.push(t); if (H.length > LOOP.length) H.shift(); if (kind !== 'o') return false;
+    if (c.end && (c.n >= 20 || c.n >= 4 && combo.k.got >= 20 && (t - H[Math.max(0, H.length - 4)]) / 3 >= .12)) return true;
+    if (keys.endsWith(LOOP) && (t - H[0]) / (LOOP.length - 1) >= QUICK) return true;
     const r = slips(keys), n = TAIL.length; return r[n] <= SLIP && r[n] <= r[n - 1]; // 後面那個條件：還差最後一個 O 的時候不能先進
   }
   // 懶人模式：隨便敲都照原曲的順序往下走。連著敲（兩下隔不到 .32 秒）就照原速一直走，停手就停；慢慢敲就一下走一個，不會比原速快
@@ -68,7 +68,7 @@ const Rhythm = (() => {
   }
   const combo = {
     IDLE: 4, k: null, c: null, t: -9, get n() { return combo.k ? combo.k.n : 0; }, // k：已經認得的進度；c：可能正從第 1 句開始
-    reset() { combo.k = combo.c = null; combo.t = -9; },
+    reset() { combo.k = combo.c = null; combo.t = -9; H = []; keys = ''; }, // 進過加速就重新算，取消之後不會再打一輪就又進
     // r 是 press() 認出來的結果。回傳現在的 COMBO（還看不出是照著打之前是 0）、有沒有打完、成績
     press(kind, t, r) {
       if (t - combo.t > combo.IDLE) combo.k = combo.c = null; combo.t = t; if (combo.k) judge(combo.k, kind, t);
@@ -79,5 +79,5 @@ const Rhythm = (() => {
       return { n: q ? q.n : 0, off: q ? q.off : null, end, grade: end && q.clean ? (q.far ? 'full' : 'pure') : '' };
     }
   };
-  return { match, press, last, lazy, combo, SEQ, phrases: P, reset() { combo.reset(); H = []; keys = ''; xs = []; os = 0; sure = false; prev = null; prior = -1; } };
+  return { match, press, last, lazy, combo, SEQ, phrases: P, reset() { combo.reset(); xs = []; os = 0; sure = false; prev = null; prior = -1; } };
 })();
